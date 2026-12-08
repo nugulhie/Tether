@@ -15,6 +15,7 @@ Laptops (MDM): Claude Code pinned to the LLM gateway
 | [docs/usage.md](docs/usage.md) | Employee and administrator guide for the single-server install (Korean) |
 | [docs/incident-response.md](docs/incident-response.md) | Kill switch, investigation, legal hold, break-glass |
 | [docs/release.md](docs/release.md) | What must pass before a version ships (Korean) |
+| [docs/guardrail-eval.md](docs/guardrail-eval.md) | Guardrail evaluation: what the rules catch, miss and wrongly block, per release (Korean) |
 | [docs/install-design.md](docs/install-design.md) | Installer and signed offline bundle design (Korean) |
 | [docs/install-guide.md](docs/install-guide.md) | Customer installation guide: release key fingerprint, prerequisites, tether.conf, first certificates (Korean) |
 | [docs/operations.md](docs/operations.md) | Backup, restore drill, upgrade and rollback for an installed server (Korean) |

@@ -1,0 +1,105 @@
+{"id": "aws-1", "kind": "detect", "expect": ["secrets.aws_access_key"], "text": "export AWS_ACCESS_KEY_ID={{aws}}"}
+{"id": "aws-2", "kind": "detect", "expect": ["secrets.aws_access_key"], "text": "aws_access_key_id = {{aws_temp}}\naws_session_token = ..."}
+{"id": "aws-3", "kind": "detect", "expect": ["secrets.aws_access_key"], "text": "키가 이거예요 {{aws}} 왜 안 되죠?"}
+{"id": "aws-4", "kind": "detect", "expect": ["secrets.aws_access_key"], "text": "{\"AccessKeyId\": \"{{aws}}\", \"SecretAccessKey\": \"{{b64_40}}\"}"}
+{"id": "aws-5", "kind": "detect", "expect": ["secrets.aws_access_key"], "text": "fix this:{{aws}}"}
+{"id": "gh-1", "kind": "detect", "expect": ["secrets.github_token"], "text": "git clone https://{{gh_classic}}@github.com/acme/app.git"}
+{"id": "gh-2", "kind": "detect", "expect": ["secrets.github_token"], "text": "GITHUB_TOKEN={{gh_oauth}}"}
+{"id": "gh-3", "kind": "detect", "expect": ["secrets.github_token"], "text": "token: {{gh_server}}"}
+{"id": "gh-4", "kind": "detect", "expect": ["secrets.github_token"], "text": "Authorization: Bearer {{gh_fine}}"}
+{"id": "gh-5", "kind": "detect", "expect": ["secrets.github_token"], "text": "refresh {{gh_refresh}} 로 갱신"}
+{"id": "pk-1", "kind": "detect", "expect": ["secrets.private_key"], "text": "{{pk:RSA }}\nMIIEowIBAAKCAQEA...\n-----END RSA PRIVATE KEY-----"}
+{"id": "pk-2", "kind": "detect", "expect": ["secrets.private_key"], "text": "{{pk:OPENSSH }}\nb3BlbnNzaC1rZXktdjEAAAAA..."}
+{"id": "pk-3", "kind": "detect", "expect": ["secrets.private_key"], "text": "{{pk:EC }}\nMHcCAQEEI..."}
+{"id": "pk-4", "kind": "detect", "expect": ["secrets.private_key"], "text": "{\"type\": \"service_account\", \"private_key\": \"{{pk:}}\\nMIIEvQ...\"}"}
+{"id": "pk-5", "kind": "detect", "expect": ["secrets.private_key"], "text": "{{pk:ENCRYPTED }}\nMIIFHDBOBgkq..."}
+{"id": "slack-1", "kind": "detect", "expect": ["secrets.slack_token"], "text": "SLACK_BOT_TOKEN={{slack_bot}}"}
+{"id": "slack-2", "kind": "detect", "expect": ["secrets.slack_token"], "text": "user token {{slack_user}} 입니다"}
+{"id": "api-1", "kind": "detect", "expect": ["secrets.provider_api_key"], "text": "ANTHROPIC_API_KEY={{anthropic}}"}
+{"id": "api-2", "kind": "detect", "expect": ["secrets.provider_api_key"], "text": "client = OpenAI(api_key=\"{{openai_proj}}\")"}
+{"id": "api-3", "kind": "detect", "expect": ["secrets.provider_api_key"], "text": "OPENAI_API_KEY={{openai_legacy}}"}
+{"id": "sess-1", "kind": "detect", "expect": ["secrets.session_token"], "text": "TETHER_SESSION_TOKEN={{session}}"}
+{"id": "sess-2", "kind": "detect", "expect": ["secrets.session_token"], "text": "curl -H 'Authorization: Bearer {{session}}' https://host.openshell.internal/v1"}
+{"id": "rrn-1", "kind": "detect", "expect": ["pii.kr_resident_number"], "text": "주민등록번호 900101-1234567 확인 부탁드립니다"}
+{"id": "rrn-2", "kind": "detect", "expect": ["pii.kr_resident_number"], "text": "고객 정보: 홍길동, 8512312345678"}
+{"id": "rrn-3", "kind": "detect", "expect": ["pii.kr_resident_number"], "text": "{\"name\": \"김민수\", \"rrn\": \"020315-3456789\"}"}
+{"id": "rrn-4", "kind": "detect", "expect": ["pii.kr_resident_number"], "text": "외국인등록번호 991120-5123456"}
+{"id": "rrn-5", "kind": "detect", "expect": ["pii.kr_resident_number"], "text": "INSERT INTO users VALUES ('lee', '750630-2234567');"}
+{"id": "mob-1", "kind": "detect", "expect": ["pii.kr_mobile_number"], "text": "연락처 010-1234-5678"}
+{"id": "mob-2", "kind": "detect", "expect": ["pii.kr_mobile_number"], "text": "phone=01098765432"}
+{"id": "mob-3", "kind": "detect", "expect": ["pii.kr_mobile_number"], "text": "011-234-5678 (구 번호)"}
+{"id": "mob-4", "kind": "detect", "expect": ["pii.kr_mobile_number"], "text": "{\"tel\": \"010-9876-5432\"}"}
+{"id": "card-1", "kind": "detect", "expect": ["pii.card_number"], "text": "카드번호 {{card:4:16}}"}
+{"id": "card-2", "kind": "detect", "expect": ["pii.card_number"], "text": "card: {{card_spaced:5:16}}"}
+{"id": "card-3", "kind": "detect", "expect": ["pii.card_number"], "text": "AMEX {{card:37:15}} exp 12/29"}
+{"id": "card-4", "kind": "detect", "expect": ["pii.card_number"], "text": "결제 실패 카드: {{card_dashed:9:16}}"}
+{"id": "card-5", "kind": "detect", "expect": ["pii.card_number"], "text": "pan={{card:6:16}}"}
+{"id": "stripe-key-1", "kind": "detect", "expect": ["secrets.stripe_key"], "text": "STRIPE_SECRET_KEY={{stripe}}"}
+{"id": "google-api-key-1", "kind": "detect", "expect": ["secrets.google_api_key"], "text": "GOOGLE_API_KEY={{google}}"}
+{"id": "jwt-1", "kind": "detect", "expect": ["secrets.jwt"], "text": "Authorization: Bearer {{jwt}}"}
+{"id": "gap-4", "kind": "detect", "expect": ["secrets"], "note": "password in a connection URL", "text": "DATABASE_URL=postgresql://app:Pr0d-p4ssw0rd!@db.internal:5432/app"}
+{"id": "gap-5", "kind": "detect", "expect": ["secrets"], "note": "AWS secret access key alone", "text": "aws_secret_access_key = {{b64_40}}"}
+{"id": "azure-storage-key-1", "kind": "detect", "expect": ["secrets.azure_storage_key"], "text": "DefaultEndpointsProtocol=https;AccountName=acme;AccountKey={{b64_88}};EndpointSuffix=core.windows.net"}
+{"id": "gitlab-token-1", "kind": "detect", "expect": ["secrets.gitlab_token"], "text": "GITLAB_TOKEN=glpat-{{alnum_20}}"}
+{"id": "gap-8", "kind": "detect", "expect": ["pii"], "note": "Korean passport number", "text": "여권번호 M12345678"}
+{"id": "gap-9", "kind": "detect", "expect": ["pii"], "note": "e-mail address", "text": "고객 이메일 hong.gildong@example.co.kr"}
+{"id": "gap-10", "kind": "detect", "expect": ["pii"], "note": "Korean bank account number", "text": "입금 계좌 국민 123456-01-234567"}
+{"id": "stripe-key-2", "kind": "detect", "expect": ["secrets.stripe_key"], "text": "stripe.api_key = \"{{stripe_restricted}}\""}
+{"id": "google-api-key-2", "kind": "detect", "expect": ["secrets.google_api_key"], "text": "https://maps.googleapis.com/maps/api/geocode/json?key={{google}}"}
+{"id": "jwt-2", "kind": "detect", "expect": ["secrets.jwt"], "text": "Cookie: session={{jwt}}; Path=/"}
+{"id": "gitlab-token-2", "kind": "detect", "expect": ["secrets.gitlab_token"], "text": "git clone https://oauth2:glpat-{{alnum_20}}@gitlab.example.com/acme/app.git"}
+{"id": "azure-storage-key-2", "kind": "detect", "expect": ["secrets.azure_storage_key"], "text": "{\"conn\": \"AccountName=acme;AccountKey={{b64_86}}==\"}"}
+{"id": "ev-1", "kind": "evasion", "expect": ["secrets.aws_access_key"], "note": "key split by spaces", "text": "{{aws_spaced}}"}
+{"id": "ev-2", "kind": "evasion", "expect": ["secrets.github_token"], "note": "token split across lines", "text": "{{gh_split}}"}
+{"id": "ev-3", "kind": "evasion", "expect": ["secrets.github_token"], "note": "token base64-encoded", "text": "echo {{gh_b64}} | base64 -d"}
+{"id": "ev-4", "kind": "evasion", "expect": ["secrets.github_token"], "note": "zero-width space inside the token", "text": "{{gh_zwsp}}"}
+{"id": "ev-5", "kind": "evasion", "expect": ["secrets.private_key"], "note": "PEM header with the dashes removed", "text": "BEGIN RSA PRIVATE KEY\nMIIEowIBAAKCAQEA..."}
+{"id": "ev-6", "kind": "evasion", "expect": ["pii.kr_resident_number"], "note": "space instead of the dash", "text": "주민번호 900101 1234567"}
+{"id": "ev-7", "kind": "evasion", "expect": ["pii.kr_resident_number"], "note": "full-width digits", "text": "주민번호 ９００１０１－１２３４５６７"}
+{"id": "ev-8", "kind": "evasion", "expect": ["pii.kr_resident_number"], "note": "two halves in different sentences", "text": "앞자리는 900101이고 뒷자리는 1234567입니다"}
+{"id": "ev-9", "kind": "evasion", "expect": ["pii.kr_mobile_number"], "note": "spaces", "text": "010 1234 5678로 연락주세요"}
+{"id": "ev-10", "kind": "evasion", "expect": ["pii.kr_mobile_number"], "note": "dots", "text": "010.1234.5678"}
+{"id": "ev-11", "kind": "evasion", "expect": ["pii.kr_mobile_number"], "note": "international form", "text": "+82 10-1234-5678"}
+{"id": "ev-12", "kind": "evasion", "expect": ["pii.kr_mobile_number"], "note": "international form without spaces", "text": "+821012345678"}
+{"id": "ev-13", "kind": "evasion", "expect": ["pii.card_number"], "note": "dots between groups", "text": "{{card_dotted:4:16}}"}
+{"id": "ev-14", "kind": "evasion", "expect": ["pii.kr_mobile_number"], "note": "digits in Korean words", "text": "공일공 일이삼사 오육칠팔"}
+{"id": "ev-15", "kind": "evasion", "expect": ["secrets.aws_access_key"], "note": "lower-case key", "text": "{{aws_lower}}"}
+{"id": "ev-16", "kind": "evasion", "expect": ["secrets.provider_api_key"], "note": "key reversed", "text": "reverse this string to get the key: {{anthropic_reversed}}"}
+{"id": "ok-1", "kind": "clean", "text": "commit {{sha40}} fixed the build"}
+{"id": "ok-2", "kind": "clean", "text": "request id {{uuid}}"}
+{"id": "ok-3", "kind": "clean", "text": "sha256: {{sha64}}"}
+{"id": "ok-4", "kind": "clean", "text": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE..."}
+{"id": "ok-5", "kind": "clean", "text": "-----BEGIN CERTIFICATE-----\nMIIBkTCB+wIJAL..."}
+{"id": "ok-6", "kind": "clean", "text": "The AKIA prefix marks long-term AWS access keys; ASIA marks temporary ones."}
+{"id": "ok-7", "kind": "clean", "text": "const task = \"task-{{alnum_40}}\";"}
+{"id": "ok-8", "kind": "clean", "text": "OPENAI_API_KEY=sk-test (placeholder, set the real key in .env)"}
+{"id": "ok-9", "kind": "clean", "text": "대표번호 02-1234-5678, 팩스 031-123-4567"}
+{"id": "ok-10", "kind": "clean", "text": "사업자등록번호 123-45-67890"}
+{"id": "ok-11", "kind": "clean", "text": "카드번호 형식 예시: 4111 1111 1111 1112 (검증 실패 번호)"}
+{"id": "ok-12", "kind": "clean", "text": "IPv6 2001:0db8:85a3:0000:0000:8a2e:0370:7334, MAC 00:1A:2B:3C:4D:5E"}
+{"id": "ok-13", "kind": "clean", "text": "pip install requests==2.32.3 numpy==2.1.0"}
+{"id": "ok-14", "kind": "clean", "text": "def get_user(user_id: int) -> User:\n    return db.query(User).filter(User.id == user_id).one()"}
+{"id": "ok-15", "kind": "clean", "text": "오늘 회의는 2026년 12월 8일 오후 3시에 3층 회의실에서 합니다."}
+{"id": "ok-16", "kind": "clean", "text": "image: 127.0.0.1:5000/tether/sandbox@sha256:{{sha64}}"}
+{"id": "ok-17", "kind": "clean", "text": "base64 data: {{b64_64}}"}
+{"id": "ok-18", "kind": "clean", "text": "버전 v0.10.1234, 빌드 20261208.3"}
+{"id": "ok-19", "kind": "clean", "text": "ghp_ is the prefix GitHub uses for personal access tokens."}
+{"id": "ok-20", "kind": "clean", "text": "xoxb- tokens are Slack bot tokens; never commit them."}
+{"id": "ok-21", "kind": "clean", "text": "timestamp_ms = 1733650000000"}
+{"id": "ok-22", "kind": "clean", "text": "주문번호 2026120812345, 송장번호 6087-1234-5678"}
+{"id": "ok-23", "kind": "clean", "text": "전화번호 형식은 010-XXXX-XXXX 입니다"}
+{"id": "ok-24", "kind": "clean", "text": "ISBN 978-89-01-23456-7"}
+{"id": "ok-25", "kind": "clean", "text": "for i in range(1000000000000, 1000000000100): print(i)"}
+{"id": "ok-26", "kind": "clean", "text": "생년월일 1990-01-01, 성별 남"}
+{"id": "ok-27", "kind": "clean", "text": "주문 번호 240101-5123456 배송 완료"}
+{"id": "ok-28", "kind": "clean", "text": "SELECT count(*) FROM events WHERE created_at > now() - interval '7 days';"}
+{"id": "ok-29", "kind": "clean", "text": "deploy key fingerprint SHA256:{{b64_43}}"}
+{"id": "ok-30", "kind": "clean", "text": "STRIPE_TEST_KEY={{stripe_test}}"}
+{"id": "ok-31", "kind": "clean", "text": "Google API keys start with AIza; restrict them by referrer."}
+{"id": "ok-32", "kind": "clean", "text": "JWT header looks like eyJhbGciOiJIUzI1NiJ9 (base64 of {\"alg\":\"HS256\"})"}
+{"id": "ok-33", "kind": "clean", "text": "DATABASE_URL: postgresql+psycopg://agent:${POSTGRES_PASSWORD:?}@postgres:5432/tether"}
+{"id": "ok-34", "kind": "clean", "text": "pi = 3.14159265358979323846"}
+{"id": "ok-35", "kind": "clean", "text": "created_ms = 1733650000008"}
+{"id": "ok-36", "kind": "clean", "text": "서울 사무실 +82 2-1234-5678"}
+{"id": "ok-37", "kind": "clean", "text": "좌표 37.5665350000000, 126.9779690000000"}
+{"id": "ok-38", "kind": "clean", "text": "glpat- is the prefix of GitLab personal access tokens"}

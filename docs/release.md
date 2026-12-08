@@ -44,7 +44,8 @@ bash infra/testvm/restore-test.sh ~/tether-dist X.Y.Z <릴리스 키 지문>
 
 ## 4. 버전과 기록
 - 태그 `vX.Y.Z`. 태그 push에도 `release-gate`가 다시 돕니다.
-- 릴리스 노트: DB 마이그레이션 번호, 설정 변경(새 환경변수), 이미지 digest, 고정한 에이전트 버전(Claude Code, Codex), 알려진 제한.
+- 릴리스 노트: DB 마이그레이션 번호, 설정 변경(새 환경변수), 이미지 digest, 고정한 에이전트 버전(Claude Code, Codex), 알려진 제한, 가드레일 규칙의 변경(새로 막는 종류).
+- 가드레일 측정: `cd services/llm-gateway && python -m guardrail_eval.run`의 결과로 [가드레일 측정](guardrail-eval.md)의 결과 절을 바꿉니다. 규칙이 다루는 종류를 놓치거나, 알려진 1건 밖에서 잘못 막으면 CI의 단위 시험(`test_guardrail_eval.py`)이 실패합니다.
 - 업그레이드 전 백업은 필수입니다(마이그레이션은 앞으로만 자동, 되돌리기는 백업 복구가 기본).
 
 ## 아직 기준에 없는 것 (로드맵 A-1, A-7)

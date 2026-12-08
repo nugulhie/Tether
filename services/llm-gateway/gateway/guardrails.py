@@ -14,6 +14,7 @@ Failure handling is the caller's job and is always fail-closed: any exception ra
 """
 import json
 import re
+import unicodedata
 
 # Credentials that must not be sent to, or produced by, a model.
 SECRETS = {
@@ -25,13 +26,22 @@ SECRETS = {
     "slack_token": r"\bxox[abprs]-[A-Za-z0-9-]{10,}\b",
     "provider_api_key": r"\bsk-(?:ant-[A-Za-z0-9]+-)?[A-Za-z0-9_-]{32,}\b",
     "session_token": r"\bast_[A-Za-z0-9_-]{20,}\b",
+    "stripe_key": r"\b[rs]k_live_[A-Za-z0-9]{20,}\b",
+    "google_api_key": r"\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])",
+    "gitlab_token": r"\bglpat-[A-Za-z0-9_-]{20,}\b",
+    "jwt": r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
+    "azure_storage_key": r"AccountKey=[A-Za-z0-9+/]{80,}={0,2}",
 }
-# Personal data (Korea-first).
+# Personal data (Korea-first). Separators: "-", " " or "." where people write them.
 PII = {
-    "kr_resident_number": r"\b\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-?[1-8]\d{6}\b",
-    "kr_mobile_number": r"\b01[016789]-?\d{3,4}-?\d{4}\b",
-    "card_number": r"\b(?:\d[ -]?){13,19}\b",
+    "kr_resident_number": r"(?<!\d)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[- ]?[1-8]\d{6}(?!\d)",
+    "kr_mobile_number": r"(?<![\d+])(?:\+82[- ]?1[016789]|01[016789])[-. ]?\d{3,4}[-. ]?\d{4}(?!\d)",
+    # 14 to 19 digits, Luhn-checked (13-digit cards are no longer issued; 13 digits is a millisecond timestamp).
+    # Separators only as cards are written (groups of 4, or AMEX 4-6-5), so long decimals are not cards.
+    "card_number": r"(?<![\d.])(?:\d{14,19}|\d{4}([ .-])\d{4}\1\d{4}\1\d{2,7}|\d{4}([ .-])\d{6}\2\d{4,5})(?![\d])",
 }
+# Characters that render as nothing (or as ASCII after NFKC: full-width digits, hyphens) and could split a match.
+_INVISIBLE = dict.fromkeys(map(ord, "​‌‍⁠﻿­"))
 _SECRETS = {k: re.compile(v) for k, v in SECRETS.items()}
 _PII = {k: re.compile(v) for k, v in PII.items()}
 # Characters of already-scanned output kept so a match split across stream events is still found.
@@ -71,14 +81,19 @@ def strings(obj):
 
 
 def scan(text: str, rules: dict) -> list[str]:
-    """Names of the rules `text` breaks."""
+    """Names of the rules `text` breaks. Checked as written and after normalizing (NFKC, invisible characters
+    removed), so full-width digits or a zero-width space inside a token do not hide it."""
+    norm = unicodedata.normalize("NFKC", text).translate(_INVISIBLE)
+    if norm != text:
+        text = text + "\n" + norm
     hits = []
     if rules.get("secrets"):
         hits += [f"secrets.{k}" for k, rx in _SECRETS.items() if rx.search(text)]
     if rules.get("pii"):
         for k, rx in _PII.items():
             for m in rx.finditer(text):
-                if k != "card_number" or _luhn(re.sub(r"\D", "", m.group())):
+                digits = re.sub(r"\D", "", m.group())
+                if k != "card_number" or (14 <= len(digits) <= 19 and _luhn(digits)):
                     hits.append(f"pii.{k}")
                     break
     for i, pat in enumerate(rules.get("deny_patterns") or []):
