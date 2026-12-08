@@ -5,12 +5,13 @@
 ## 1. CI (자동, PR과 main마다)
 | 검사 | 워크플로 | 무엇을 막는가 |
 |---|---|---|
-| `test` | `test.yml` | 단위·통합 테스트 727개(`make test`) |
+| `test` | `test.yml` | 단위·통합 테스트 766개(`make test`) |
 | `schema` | `release-gate.yml` | 실제 Postgres에서 마이그레이션 결과가 모델과 다름, 되돌리기 실패(`python -m app.schema_check`) |
 | `images` | `release-gate.yml` | 샌드박스 이미지(local-agent, coding-agents)와 interceptor 이미지 빌드 실패 |
-| `smoke` | `release-gate.yml` | 빌드한 이미지끼리 실제로 못 붙음: 기동, Postgres 마이그레이션, 세션 발급, 게이트웨이↔Policy API 인증, 감사 기록과 해시 체인(`make smoke`) |
+| `smoke` | `release-gate.yml` | 빌드한 이미지끼리 실제로 못 붙음: 기동, Postgres 마이그레이션, 세션 발급, 게이트웨이↔Policy API 인증, 감사 기록과 해시 체인, 지표(`make smoke`) |
+| `alerts` | `release-gate.yml` | 고객에게 주는 알림 규칙(`infra/monitoring/tether-alerts.yml`)이 promtool 단위 시험을 통과하지 못함(`make alerts-test`) |
 
-GitHub 설정에서 main의 필수 검사(required status checks)로 `test`, `schema`, `images`, `smoke`를 지정합니다.
+GitHub 설정에서 main의 필수 검사(required status checks)로 `test`, `schema`, `images`, `smoke`, `alerts`를 지정합니다.
 
 ## 2. 기준 서버 e2e (사람, 출고 전 한 번)
 CI에는 OpenShell, GPU가 없으므로 샌드박스 격리는 기준 서버에서 확인합니다.

@@ -29,6 +29,9 @@ SMOKE = cd infra && docker compose -p tether-smoke -f docker-compose.yml -f ci/c
 smoke: dev-env
 	$(SMOKE) up -d --build --wait postgres policy-api credential-broker llm-gateway sandbox-orchestrator
 	python3 infra/ci/smoke.py; rc=$$?; $(SMOKE) logs --no-color > infra/ci/smoke.log 2>&1; $(SMOKE) down -v; exit $$rc
+# Alert rules shipped in the bundle (infra/monitoring/), checked with promtool's unit tests.
+alerts-test:
+	docker run --rm -v "$(CURDIR)/infra/monitoring:/m:ro" --entrypoint promtool prom/prometheus:v3.5.0 test rules /m/tether-alerts.test.yml
 launcher-pkg:
 	cd agent-launcher && ./packaging/build-macos.sh
 gpu-network:

@@ -1,0 +1,155 @@
+# promtool unit tests for tether-alerts.yml:
+#   docker run --rm -v "$PWD/infra/monitoring:/m:ro" --entrypoint promtool prom/prometheus:v3.5.0 test rules /m/tether-alerts.test.yml
+rule_files: [tether-alerts.yml]
+evaluation_interval: 1m
+
+tests:
+  - name: down, then a failing self-check, then stale results
+    interval: 1m
+    input_series:
+      - series: 'up{job="tether", instance="10.0.0.5:443"}'
+        values: '0x10'
+      - series: 'tether_host_check{job="tether", instance="10.0.0.5:443", area="backup", check="recent backup", status="fail"}'
+        values: '1x20'
+      - series: 'tether_host_check{job="tether", instance="10.0.0.5:443", area="providers", check="openai key configured", status="warn"}'
+        values: '1x120'
+      - series: 'tether_host_checks_age_seconds{job="tether", instance="10.0.0.5:443"}'
+        values: '60x10 2000x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: TetherDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: TetherDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: tether, instance: "10.0.0.5:443"}
+            exp_annotations:
+              summary: "Tether Policy API unreachable at 10.0.0.5:443"
+              description: "Sign-in, sessions and audit go through it. On the server: sudo tether-doctor"
+      - eval_time: 16m
+        alertname: TetherHostCheckFailed
+        exp_alerts:
+          - exp_labels: {severity: critical, job: tether, instance: "10.0.0.5:443", area: backup, check: recent backup, status: fail}
+            exp_annotations:
+              summary: "Tether self-check failing: backup / recent backup"
+              description: "sudo tether-doctor on the server shows the detail"
+      - eval_time: 90m
+        alertname: TetherHostCheckWarning      # provider warnings are left out
+        exp_alerts: []
+      - eval_time: 27m
+        alertname: TetherHostChecksStale
+        exp_alerts:
+          - exp_labels: {severity: warning, job: tether, instance: "10.0.0.5:443"}
+            exp_annotations:
+              summary: "Tether self-check results are missing or old"
+              description: "tether-metrics.timer runs tether-doctor every 5 minutes: systemctl status tether-metrics.timer tether-metrics.service"
+
+  - name: up but no self-check results at all
+    interval: 1m
+    input_series:
+      - series: 'up{job="tether", instance="s:443"}'
+        values: '1x30'
+      - series: 'tether_audit_chain_checked_timestamp_seconds{job="tether", instance="s:443"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: TetherHostChecksStale
+        exp_alerts:
+          - exp_labels: {severity: warning, job: tether, instance: "s:443"}
+            exp_annotations:
+              summary: "Tether self-check results are missing or old"
+              description: "tether-metrics.timer runs tether-doctor every 5 minutes: systemctl status tether-metrics.timer tether-metrics.service"
+
+  - name: audit chain broken, never checked, content not stored
+    interval: 1m
+    input_series:
+      - series: 'tether_audit_chain_ok{job="tether", instance="s:443"}'
+        values: '1 1 0 0'
+      - series: 'tether_llm_content_store_failures_total{job="tether", instance="s:443", provider="anthropic"}'
+        values: '0 0 1 1'
+      - series: 'up{job="tether", instance="t:443"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: TetherAuditChainBroken
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: TetherAuditChainBroken
+        exp_alerts:
+          - exp_labels: {severity: critical, job: tether, instance: "s:443"}
+            exp_annotations:
+              summary: "Tether audit hash chain does not verify"
+              description: "An audit event was changed or deleted on the server. docs/incident-response.md; check an export off the server (docs/operations.md, 7)"
+      - eval_time: 3m
+        alertname: TetherContentNotStored
+        exp_alerts:
+          - exp_labels: {severity: critical, job: tether, instance: "s:443", provider: anthropic}
+            exp_annotations:
+              summary: "Tether could not store model responses for audit (anthropic)"
+              description: "Responses reached the agent without a stored copy. Check the database and disk: sudo tether-doctor"
+      - eval_time: 31m
+        alertname: TetherAuditChainNotChecked
+        exp_alerts:
+          - exp_labels: {severity: warning, job: tether, instance: "t:443"}
+            exp_annotations:
+              summary: "Tether has not verified its audit chain for over 3 hours"
+              description: "The Policy API verifies hourly (AUDIT_ANCHOR_INTERVAL); see its log: sudo tether-admin compose logs policy-api"
+
+  - name: security signals
+    interval: 1m
+    input_series:
+      - series: 'tether_guardrail_bypasses_open{job="tether", instance="s:443"}'
+        values: '0 1'
+      - series: 'tether_guardrail_blocks_total{job="tether", instance="s:443", direction="input", rule="secrets.github_token"}'
+        values: '0+1x60'
+      - series: 'tether_audit_events_total{job="tether", instance="s:443", event_type="guardrail.error", outcome="failure"}'
+        values: '0 0 1'
+      - series: 'tether_host_check_value{job="tether", instance="s:443", area="certificates", check="front valid"}'
+        values: '20 13'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: TetherGuardrailBypassActive
+        exp_alerts:
+          - exp_labels: {severity: warning, job: tether, instance: "s:443"}
+            exp_annotations:
+              summary: "Tether guardrails are lifted (break-glass): 1 open"
+              description: "Confirm it was intended and who opened it (guardrail.bypass.start events)"
+      - eval_time: 30m
+        alertname: TetherGuardrailBlocksHigh
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Tether guardrails blocked 30 requests in an hour"
+              description: "Secrets or personal data repeatedly sent to or returned by models; see guardrail.block events (who, which rule)"
+      - eval_time: 2m
+        alertname: TetherGuardrailError
+        exp_alerts:
+          - exp_labels: {severity: warning, job: tether, instance: "s:443", event_type: guardrail.error, outcome: failure}
+            exp_annotations:
+              summary: "Tether guardrail failed and refused model traffic"
+              description: "Fail-closed: requests were refused, not let through. LLM gateway log: sudo tether-admin compose logs llm-gateway"
+      - eval_time: 1m
+        alertname: TetherCertificateExpiresSoon
+        exp_alerts:
+          - exp_labels: {severity: critical, job: tether, instance: "s:443", area: certificates, check: front valid}
+            exp_annotations:
+              summary: "Tether front valid: 13 days left"
+              description: "Re-run tether-install to renew server certificates and the CRL (docs/operations.md)"
+
+  - name: model errors
+    interval: 1m
+    input_series:
+      - series: 'tether_llm_requests_total{job="tether", instance="s:443", provider="anthropic", status="2xx"}'
+        values: '0+1x30'
+      - series: 'tether_llm_requests_total{job="tether", instance="s:443", provider="anthropic", status="5xx"}'
+        values: '0+1x30'
+      - series: 'tether_llm_requests_total{job="tether", instance="s:443", provider="openai", status="2xx"}'
+        values: '0+5x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: TetherModelErrorsHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, provider: anthropic}
+            exp_annotations:
+              summary: "anthropic: over 20% of model requests fail"
+              description: "Provider outage or the local inference engine; sudo tether-doctor"

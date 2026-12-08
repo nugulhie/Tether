@@ -10,6 +10,8 @@
 #   tether-admin audit export [file]         the audit hash chain as JSON lines (default /var/lib/tether/audit-<time>.jsonl),
 #                                            to check off the server with install/tether-audit-verify
 #   tether-admin audit verify                export, then check it here against the chain heads in this server's backups
+#   tether-admin metrics                     folder for the company's Prometheus server -> /etc/tether/monitoring/
+#                                            (scrape job, token, server CA; svc-monitoring certificate when one is required)
 #   tether-admin compose <args...>           docker compose for the installed control plane (ps, logs, ...)
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
@@ -49,7 +51,7 @@ PY
     reload_crl
     echo "also end their running sessions: POST /v1/admin/revoke {\"user_id\": \"$2\", \"reason\": \"...\"}" ;;
   policy)
-    [ "${2:-}" = publish ] || { sed -n 2,13p "$0"; exit 2; }
+    [ "${2:-}" = publish ] || { sed -n 2,15p "$0"; exit 2; }
     dir=$(cd "${3:?policy directory}" && pwd); key=$(realpath "${4:?policy signing key file}")
     version=$(setting TETHER_VERSION)
     last=$(docker exec tether-postgres-1 psql -U agent -d tether -Atc 'select coalesce(max(serial), 0) from policy_bundles')
@@ -74,10 +76,42 @@ PY
         f=$(mktemp -p /run tether-audit.XXXXXX); trap 'rm -f "$f"' EXIT
         docker exec tether-policy-api-1 python -m app.audit_chain --export > "$f" 2>/dev/null
         python3 "$OPT/tether-audit-verify" "$f" --backups /var/lib/tether/backups ;;
-      *) sed -n 2,13p "$0"; exit 2 ;;
+      *) sed -n 2,15p "$0"; exit 2 ;;
     esac ;;
+  metrics)
+    # Prometheus scrapes https://<server>/v1/metrics with METRICS_TOKEN (docs/operations.md, 8). Hand the folder
+    # to whoever runs the monitoring server, privately: the token and a client key are in it.
+    d=$ETC/monitoring; rm -rf "$d"; install -d -m 700 "$d"
+    install -m 644 "$ETC/pki/ca/service-ca.crt" "$d/service-ca.crt"
+    (umask 077; grep '^METRICS_TOKEN=' "$ETC/secrets/secrets.env" | cut -d= -f2- > "$d/metrics.token")
+    [ -s "$d/metrics.token" ] || { echo "no METRICS_TOKEN in $ETC/secrets/secrets.env: re-run tether-install" >&2; exit 1; }
+    tls_client=""
+    if [ "$(setting DEVICE_CERTIFICATES)" = on ]; then
+      # The front asks every caller for a certificate. svc-* certificates cannot sign in as a person.
+      u=$ETC/pki/ca/users/svc-monitoring
+      [ -e "$u/cert.pem" ] || pki user svc-monitoring 397 >/dev/null
+      install -m 600 "$u/cert.pem" "$d/client.crt"; install -m 600 "$u/key.pem" "$d/client.key"
+      tls_client=$'\n      cert_file: /etc/prometheus/tether/client.crt\n      key_file: /etc/prometheus/tether/client.key'
+    fi
+    cat > "$d/prometheus-job.yml" <<EOF
+# Add under scrape_configs: in prometheus.yml; copy this folder to /etc/prometheus/tether/.
+# Alert rules: tether-alerts.yml in this folder (add it under rule_files:).
+  - job_name: tether
+    scheme: https
+    metrics_path: /v1/metrics
+    scrape_interval: 60s
+    authorization:
+      credentials_file: /etc/prometheus/tether/metrics.token
+    tls_config:
+      ca_file: /etc/prometheus/tether/service-ca.crt$tls_client
+    static_configs:
+      - targets: ["$(setting TETHER_ADDRESS):443"]
+EOF
+    [ ! -f "$OPT/tether-alerts.yml" ] || install -m 644 "$OPT/tether-alerts.yml" "$d/"
+    echo "$d: give it privately to whoever runs Prometheus (it holds the scrape token$([ -z "$tls_client" ] || echo " and a client key"))"
+    echo "  check from this server: curl -s --cacert $d/service-ca.crt$([ -z "$tls_client" ] || echo " --cert $d/client.crt --key $d/client.key") -H \"Authorization: Bearer \$(cat $d/metrics.token)\" https://$(setting TETHER_ADDRESS)/v1/metrics | head" ;;
   compose)
     shift; compose "$@" ;;
   *)
-    sed -n 2,13p "$0"; exit 2 ;;
+    sed -n 2,15p "$0"; exit 2 ;;
 esac

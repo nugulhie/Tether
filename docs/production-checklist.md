@@ -56,4 +56,5 @@ This list covers the original multi-host deployment (remote OpenShell gateway, M
 - [x] OCSF events in the DB and as stdout JSON lines; SIEM pull API (`GET /v1/audit/events`, `SIEM_TOKEN`)
 - [x] Kill switch (`POST /v1/admin/sessions/revoke`, `ADMIN_GROUPS`); runbook `docs/incident-response.md`
 - [x] Policy rollback via reviewed revert (audited as `rollbacks`)
-- [ ] Ship logs to the SIEM and configure the detection rules listed in the runbook
+- [x] Prometheus metrics (`/v1/metrics`, `METRICS_TOKEN`), the host self-check as metrics (`tether-metrics.timer`) and alert rules tested with promtool (`infra/monitoring/`; docs/operations.md, 8)
+- [ ] Ship logs to the SIEM and configure the detection rules listed in the runbook (docs/operations.md, 8: what to pull and what to watch)

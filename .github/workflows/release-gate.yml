@@ -2,7 +2,8 @@
 #   schema  - migrations on Postgres match the models, roll back and replay (app.schema_check)
 #   images  - every image builds, sandbox images included
 #   smoke   - the control plane as built images, in development mode, talking to each other (infra/ci/smoke.py)
-# Make "schema", "images" and "smoke" required status checks on main next to "test".
+#   alerts  - the Prometheus alert rules shipped to customers (infra/monitoring/) pass promtool's unit tests
+# Make "schema", "images", "smoke" and "alerts" required status checks on main next to "test".
 name: release-gate
 on:
   pull_request:
@@ -60,3 +61,10 @@ jobs:
       - name: Service logs
         if: failure()
         run: cat infra/ci/smoke.log
+
+  alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: make alerts-test

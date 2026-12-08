@@ -14,6 +14,7 @@ database access from rewriting the whole chain consistently; the off-server head
 import hashlib
 import json
 import sys
+from datetime import datetime, timezone
 
 from sqlalchemy import select, text
 
@@ -63,7 +64,8 @@ FORMAT = "tether-audit-chain/1"
 def export(db, out) -> int:
     """The hashed events in id order as JSON lines, after a header naming the format and the hash rule.
     Exactly what the hashes were computed over (event_type, payload) plus the stored links; nothing derived."""
-    out.write(json.dumps({"format": FORMAT, "genesis": GENESIS,
+    # exported_at: SIEM anchors written later are not expected in this export (tether-audit-verify --siem).
+    out.write(json.dumps({"format": FORMAT, "genesis": GENESIS, "exported_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                           "hash": "sha256(prev_hash + '|' + event_type + '|' + canonical_json(payload))",
                           "canonical_json": "keys sorted, separators (',', ':'), UTF-8 not escaped"}) + "\n")
     n = 0

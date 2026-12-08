@@ -229,7 +229,7 @@ touch "$SECRETS/secrets.env"
 add_secret() { grep -qs "^$1=" "$SECRETS/secrets.env" || echo "$1=$2" >> "$SECRETS/secrets.env"; }
 token()  { python3 -c 'import secrets; print(secrets.token_urlsafe(32))'; }
 fernet() { python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())'; }
-for t in CREDENTIAL_BROKER_TOKEN POLICY_PUBLISHER_TOKEN SIEM_TOKEN ORCHESTRATOR_TOKEN LLM_GATEWAY_TOKEN INTERCEPTOR_TOKEN USER_TOKEN_KEY POSTGRES_PASSWORD; do
+for t in CREDENTIAL_BROKER_TOKEN POLICY_PUBLISHER_TOKEN SIEM_TOKEN METRICS_TOKEN ORCHESTRATOR_TOKEN LLM_GATEWAY_TOKEN INTERCEPTOR_TOKEN USER_TOKEN_KEY POSTGRES_PASSWORD; do
   add_secret "$t" "$(token)"
 done
 add_secret BROKER_ENCRYPTION_KEY "$(fernet)"
@@ -408,6 +408,30 @@ WantedBy=timers.target
 EOF
 systemctl daemon-reload
 systemctl enable -q --now tether-backup.timer
+# Monitoring (docs/operations.md, 8): the server's own checks as Prometheus samples, served by the Policy API.
+install -d -m 0755 "$TETHER_HOME/metrics"
+cat > /etc/systemd/system/tether-metrics.service <<EOF
+[Unit]
+Description=Tether self-check for monitoring (tether-doctor --prometheus)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tether-doctor --prometheus $TETHER_HOME/metrics/host.prom
+EOF
+cat > /etc/systemd/system/tether-metrics.timer <<EOF
+[Unit]
+Description=Tether self-check every 5 minutes, for monitoring
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable -q --now tether-metrics.timer
 if [ -n "$LOCAL_INFERENCE_PORT" ]; then
   sed "s/port_value: 11434/port_value: $LOCAL_INFERENCE_PORT/" "$dest/envoy-inference.yaml" > "$ETC/envoy-inference.yaml"
 fi

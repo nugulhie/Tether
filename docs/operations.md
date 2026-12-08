@@ -115,6 +115,13 @@ sudo tether-admin audit verify
 - 기준점이 서버 안에만 있으면, 서버를 장악한 사람이 기준점까지 바꿀 수 있습니다. 백업을 서버 밖에 복사해 두고(1절), 검증은 그 복사본으로 합니다.
 - 백업으로 되돌린 적이 있으면(4절), 그 뒤의 기록은 되돌린 백업에서 다시 이어집니다. `tether-restore`는 복구할 때마다 백업 폴더의 `.restores`에 기록을 남기고, `--backups`는 이 기록을 보고 대체된 기록에서 찍힌 백업을 기준점에서 뺍니다. 되돌린 백업보다 나중이면서 복구 시점보다 먼저 찍힌 백업(`pre-restore` 포함)이 여기에 해당하며, 뺀 이유를 `[skip]`으로 보여 줍니다. 대체되기 전 기록은 그 백업들 안에 그대로 남아 있습니다.
 - 기준점이 하나도 없으면 `[warn]`을 냅니다. 이때는 끝을 잘라 내거나 처음부터 다시 쓴 기록을 찾지 못합니다.
+- **SIEM이 가진 기록도 기준점입니다**(8절). `--siem <파일>`에 SIEM에서 내보낸 JSON lines를 줍니다. 두 종류를 읽습니다:
+  - 조회 API(`GET /v1/audit/events`)로 가져간 이벤트: 이벤트마다 `tether_chain.hash`가 붙어 있어, SIEM이 가진 이벤트 하나하나가 기준점입니다.
+  - Policy API 로그의 체인 머리 줄(`tether_audit_anchor`, 한 시간마다): 로그를 수집하는 SIEM이면 이것만으로도 됩니다.
+  - 내보낸 시각(파일 첫 줄의 `exported_at`, 또는 `--until`) 뒤에 찍힌 기준점은 아직 내보낸 파일에 없으므로 뺍니다. 복구로 대체된 기록의 기준점은 `--backups`의 `.restores`(또는 `--restores <파일>`)를 보고 뺍니다. 뺀 수는 `[skip]`으로 보여 줍니다.
+  ```bash
+  python3 tether-audit-verify audit-<시각>.jsonl --backups <백업 폴더 사본> --siem siem-export.jsonl
+  ```
 
 해시 계산(다른 도구로 직접 검증할 때):
 ```
@@ -123,6 +130,25 @@ canonical_json: 키 정렬, 구분자 "," ":"(공백 없음), 한글 등은 이�
 첫 이벤트의 prev_hash: "0" 64개
 ```
 내보낸 파일의 첫 줄은 형식 정보(`tether-audit-chain/1`)이고, 그다음 줄마다 이벤트 하나(`id`, `event_type`, `payload`, `prev_hash`, `hash`)입니다. 이벤트 시각은 `payload.time`(밀리초)에 있고 해시에 포함됩니다.
+
+## 8. 감시와 알림, SIEM 연동
+**지표(Prometheus).** Policy API가 `https://<서버 주소>/v1/metrics`에서 Prometheus 형식으로 냅니다. 읽으려면 전용 토큰(`METRICS_TOKEN`)이 있어야 합니다.
+```bash
+sudo tether-admin metrics       # /etc/tether/monitoring/: 수집 설정(prometheus-job.yml), 토큰, 서버 CA, 알림 규칙
+```
+- 이 폴더를 회사 Prometheus 서버의 `/etc/tether/` 같은 곳에 복사하고 `prometheus-job.yml`을 `scrape_configs:`에, `tether-alerts.yml`을 `rule_files:`에 넣습니다. 토큰이 들어 있으니 사람에게 넘길 때처럼 비공개로 전달합니다.
+- 사람 인증서가 필요한 설치(`AUTH_MODE=mtls` 또는 `DEVICE_CERTIFICATES=on`)에서는 접속에 인증서가 필요하므로 `svc-monitoring` 인증서도 넣어 줍니다. `svc-`로 시작하는 인증서는 사람처럼 로그인할 수 없습니다.
+- 지표: 감사 이벤트 수(종류·성공 여부), 모델 요청 수(공급자·상태)·토큰·응답 시간, 가드레일 차단(방향·규칙), 응답 저장 실패, 활성 세션, 작업 상태, 열린 긴급 해제·보존 명령, 감사 체인 검증 결과, 그리고 `tether-doctor`의 모든 점검 결과(`tether_host_*`: 인증서 남은 날, 마지막 백업·복구 연습 뒤 지난 날, 방화벽, 컨테이너 상태 등).
+  - 서버 점검은 `tether-metrics.timer`가 5분마다 `tether-doctor --prometheus`로 만들고, Policy API가 함께 냅니다.
+  - 횟수 지표는 Policy API가 다시 시작하면 0부터 셉니다. `rate()`, `increase()`로 보면 됩니다.
+- 알림 규칙(`tether-alerts.yml`, 13개): Tether에 접속 불가, 서버 점검 실패·경고·결과 끊김, 인증서 만료 14일 전, 감사 체인 불일치·검증 끊김, 응답 저장 실패, 긴급 해제 열림, 가드레일 오류·차단 급증, 정책 밖 모델 요청 급증, 모델 오류율 20% 초과. 규칙은 출고 때마다 promtool 단위 시험을 통과합니다(`make alerts-test`).
+  - 의도한 설정 때문에 나는 경고(예: `FIREWALL=off`)는 Alertmanager에서 묵음 처리합니다.
+
+**SIEM 연동.** 감사 이벤트는 OCSF 1.3 형식입니다. 두 가지 방법 중 하나로 가져갑니다.
+- **조회(권장):** `GET https://<서버 주소>/v1/audit/events?after_id=<마지막 id>&limit=5000`, `Authorization: Bearer <SIEM_TOKEN>`. 오래된 것부터 주고 `next_after_id`로 이어 받습니다. 이벤트마다 `tether_chain`(해시 체인의 `prev_hash`, `hash`)이 붙어 있어 SIEM에 쌓인 것이 그대로 감사 기록 검증의 기준점이 됩니다(7절). `SIEM_TOKEN`은 `/etc/tether/secrets/secrets.env`에 있습니다. 사람 인증서가 필요한 설치에서는 위의 `svc-` 인증서를 하나 더 발급해 씁니다(`sudo tether-admin user svc-siem`).
+- **로그 수집:** Policy API는 모든 이벤트를 표준 출력에 JSON 한 줄씩 씁니다(`sudo tether-admin compose logs policy-api`). Docker 로그를 수집하는 에이전트(Fluent Bit, Vector 등)로 가져갑니다. 이 경로의 이벤트에는 해시가 없고, 대신 한 시간마다(`AUDIT_ANCHOR_INTERVAL`) 체인 머리 줄이 나옵니다:
+  `{"time":<밀리초>,"tether_audit_anchor":{"head_id":…,"head_hash":"…","events":…,"ok":true}}`. `ok`가 `false`이면 체인이 깨진 것이므로 SIEM에서 바로 경보로 잡습니다.
+- SIEM에서 볼 만한 것: `guardrail.block`·`guardrail.error`(누가, 어떤 규칙), `guardrail.bypass.start`(긴급 해제), `llm.denied`(정책 밖 모델), `session.revoke`(긴급 차단), `audit.content.read`(저장된 대화를 누가 읽었는지), `agent.job.approve`(자기 승인은 `self_approved`).
 
 ## 아직 없는 것
 - 마이그레이션이 있는 업그레이드의 실제 시험: 지금 출고된 버전들은 마이그레이션 번호가 같다(0013). 다음에 마이그레이션이 추가되는 버전에서 같은 시험으로 확인한다.

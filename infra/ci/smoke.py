@@ -82,6 +82,16 @@ def main():
     status, chain = call("GET", f"{POLICY_API}/v1/admin/audit/chain", ADMIN)
     check("audit: hash chain verifies", status == 200 and chain.get("ok") is True, f"{status} {chain}")
 
+    # Prometheus metrics (ADR 0002, B5): counters fed by the events above, the startup chain check.
+    try:
+        req = urllib.request.Request(f"{POLICY_API}/v1/metrics", headers={"Authorization": "Bearer dev-siem-token"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            text = r.read().decode()
+    except (urllib.error.URLError, OSError) as e:
+        text = str(e)
+    check("metrics: Prometheus text with audit counters and the chain check",
+          'tether_audit_events_total{event_type="llm.denied",outcome="failure"}' in text and "tether_audit_chain_ok 1" in text, text[:300])
+
 
 main()
 print(f"\n{len(failures)} failed" + (": " + ", ".join(failures) if failures else ""))

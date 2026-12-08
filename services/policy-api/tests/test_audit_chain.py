@@ -219,3 +219,73 @@ def test_backups_folder_leaves_out_backups_a_restore_replaced(tmp_path):
     backup("d-after", "2026-12-04T00:00:00Z", hid, "0" * 64)
     anchors, _ = tav.anchors_from_backups(str(tmp_path))
     assert not check(exported(), anchors)["ok"]
+
+
+# --- anchors kept by the SIEM (ADR 0002, B5) ---
+
+def siem_file(tmp_path, lines):
+    f = tmp_path / "siem.jsonl"
+    f.write_text("".join(lines), encoding="utf-8")
+    return str(f)
+
+
+def pulled(after_id=0):
+    from fastapi.testclient import TestClient
+    r = TestClient(m.app).get("/v1/audit/events", headers={"Authorization": "Bearer siem-secret"}, params={"after_id": after_id})
+    return r.json()
+
+
+def test_events_pulled_by_the_siem_are_anchors(tmp_path):
+    write(4)
+    page = pulled()
+    # Pulled events one per line, and the same as a page per line (as some collectors keep them).
+    f = siem_file(tmp_path, [json.dumps(e) + "\n" for e in page["events"]] + [json.dumps(page) + "\n", "not json\n"])
+    anchors, notes = tav.anchors_from_siem(f, [], None)
+    assert len(anchors) == len(page["events"]) and any("not JSON" in n for n in notes)
+    assert check(exported(), anchors)["ok"]
+    # Rewritten with fresh hashes: every event the SIEM holds disagrees.
+    with m.Session() as db:
+        prev = audit_chain.GENESIS
+        for e in db.scalars(select(AuditEvent).where(AuditEvent.hash.is_not(None)).order_by(AuditEvent.id)):
+            e.payload = {**e.payload, "message": "rewritten"}
+            e.prev_hash, e.hash = prev, audit_chain.event_hash(prev, e.event_type, e.payload)
+            prev = e.hash
+        db.commit()
+    r = check(exported(), anchors)
+    assert check(exported())["ok"] and not r["ok"] and all("rewritten" in a["reason"] for a in r["anchors"])
+
+
+def test_anchor_lines_from_the_policy_api_log(tmp_path, capsys):
+    write(3)
+    a = m.anchor_once()
+    docker = json.dumps({"log": json.dumps({"time": 1, "tether_audit_anchor": a}) + "\n", "stream": "stderr"})
+    f = siem_file(tmp_path, [docker + "\n"])
+    with m.Session() as db:
+        db.execute(delete(AuditEvent).where(AuditEvent.id == a["head_id"]))
+        db.commit()
+    export = tmp_path / "audit.jsonl"
+    export.write_text("".join(exported()), encoding="utf-8")
+    assert tav.main([str(export), "--siem", f]) == 1
+    assert "cut off the end" in capsys.readouterr().out
+
+
+def test_siem_anchors_after_the_export_or_on_replaced_history_are_left_out(tmp_path, capsys):
+    write(3)
+    lines = exported()
+    exported_at = tav._ts(json.loads(lines[0])["exported_at"])
+    ms = int(exported_at.replace(tzinfo=tav.datetime.timezone.utc).timestamp() * 1000)
+    late = {"time": ms + 60_000, "tether_audit_anchor": {"ok": True, "head_id": 999, "head_hash": "a" * 64}}
+    replaced = {"time": ms - 3_600_000, "id": 998, "tether_chain": {"hash": "b" * 64}}
+    good = pulled()["events"]
+    f = siem_file(tmp_path, [json.dumps(x) + "\n" for x in [late, replaced, *good]])
+    export = tmp_path / "audit.jsonl"
+    export.write_text("".join(lines), encoding="utf-8")
+    assert tav.main([str(export), "--siem", f]) == 1                # 998 is not in the export
+    capsys.readouterr()
+    restores = tmp_path / ".restores"
+    t = lambda d: (exported_at + tav.datetime.timedelta(hours=d)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    restores.write_text(json.dumps({"restored_at": t(-0.5), "backup": "x", "backup_created": t(-2)}) + "\n")
+    assert tav.main([str(export), "--siem", f, "--restores", str(restores)]) == 0
+    out = capsys.readouterr().out
+    assert "written after the export" in out and "a restore replaced" in out and "passed" in out
+    assert tav.main([str(export), "--siem", f, "--restores", str(restores), "--until", t(1)]) == 1   # 999 now expected

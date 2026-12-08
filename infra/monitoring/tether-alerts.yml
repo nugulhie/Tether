@@ -1,0 +1,109 @@
+# Prometheus alert rules for one Tether server (ADR 0002, B5; docs/operations.md, 8).
+# Scrape job "tether": sudo tether-admin metrics writes it. Checked by promtool (tether-alerts.test.yml).
+# Counters restart from zero when the Policy API restarts; rate() and increase() account for that.
+groups:
+  - name: tether
+    rules:
+      # --- reachability and the server's own checks ---
+      - alert: TetherDown
+        expr: up{job="tether"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: "Tether Policy API unreachable at {{ $labels.instance }}"
+          description: "Sign-in, sessions and audit go through it. On the server: sudo tether-doctor"
+
+      - alert: TetherHostCheckFailed
+        expr: tether_host_check{status="fail"} == 1
+        for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: "Tether self-check failing: {{ $labels.area }} / {{ $labels.check }}"
+          description: "sudo tether-doctor on the server shows the detail"
+
+      - alert: TetherHostCheckWarning
+        # Provider warnings (no company key, no local engine) describe the install, not a fault.
+        expr: tether_host_check{status="warn", area!="providers"} == 1
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "Tether self-check warning: {{ $labels.area }} / {{ $labels.check }}"
+          description: "sudo tether-doctor on the server shows the detail. Silence it if the setting is intended (e.g. FIREWALL=off)"
+
+      - alert: TetherHostChecksStale
+        expr: (up{job="tether"} == 1 unless on(job, instance) tether_host_checks_age_seconds) or tether_host_checks_age_seconds > 1800
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Tether self-check results are missing or old"
+          description: "tether-metrics.timer runs tether-doctor every 5 minutes: systemctl status tether-metrics.timer tether-metrics.service"
+
+      - alert: TetherCertificateExpiresSoon
+        expr: tether_host_check_value{area="certificates"} < 14
+        labels: {severity: critical}
+        annotations:
+          summary: "Tether {{ $labels.check }}: {{ $value }} days left"
+          description: "Re-run tether-install to renew server certificates and the CRL (docs/operations.md)"
+
+      # --- audit record ---
+      - alert: TetherAuditChainBroken
+        expr: tether_audit_chain_ok == 0
+        labels: {severity: critical}
+        annotations:
+          summary: "Tether audit hash chain does not verify"
+          description: "An audit event was changed or deleted on the server. docs/incident-response.md; check an export off the server (docs/operations.md, 7)"
+
+      - alert: TetherAuditChainNotChecked
+        expr: (up{job="tether"} == 1 unless on(job, instance) tether_audit_chain_checked_timestamp_seconds) or time() - tether_audit_chain_checked_timestamp_seconds > 3 * 3600
+        for: 30m
+        labels: {severity: warning}
+        annotations:
+          summary: "Tether has not verified its audit chain for over 3 hours"
+          description: "The Policy API verifies hourly (AUDIT_ANCHOR_INTERVAL); see its log: sudo tether-admin compose logs policy-api"
+
+      - alert: TetherContentNotStored
+        expr: increase(tether_llm_content_store_failures_total[15m]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "Tether could not store model responses for audit ({{ $labels.provider }})"
+          description: "Responses reached the agent without a stored copy. Check the database and disk: sudo tether-doctor"
+
+      # --- security signals ---
+      - alert: TetherGuardrailBypassActive
+        expr: tether_guardrail_bypasses_open > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "Tether guardrails are lifted (break-glass): {{ $value }} open"
+          description: "Confirm it was intended and who opened it (guardrail.bypass.start events)"
+
+      - alert: TetherGuardrailError
+        expr: increase(tether_audit_events_total{event_type="guardrail.error"}[15m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "Tether guardrail failed and refused model traffic"
+          description: "Fail-closed: requests were refused, not let through. LLM gateway log: sudo tether-admin compose logs llm-gateway"
+
+      - alert: TetherGuardrailBlocksHigh
+        expr: sum(increase(tether_guardrail_blocks_total[1h])) > 20
+        labels: {severity: warning}
+        annotations:
+          summary: "Tether guardrails blocked {{ $value | humanize }} requests in an hour"
+          description: "Secrets or personal data repeatedly sent to or returned by models; see guardrail.block events (who, which rule)"
+
+      - alert: TetherModelAccessDeniedHigh
+        expr: increase(tether_audit_events_total{event_type="llm.denied"}[1h]) > 20
+        labels: {severity: warning}
+        annotations:
+          summary: "Tether refused {{ $value | humanize }} model requests in an hour"
+          description: "Models outside the policy or unconfigured providers: a misconfigured agent or probing; see llm.denied events"
+
+      - alert: TetherModelErrorsHigh
+        expr: |
+          sum by (provider) (increase(tether_llm_requests_total{status="5xx"}[10m]))
+            / sum by (provider) (increase(tether_llm_requests_total[10m])) > 0.2
+          and sum by (provider) (increase(tether_llm_requests_total[10m])) >= 5
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.provider }}: over 20% of model requests fail"
+          description: "Provider outage or the local inference engine; sudo tether-doctor"

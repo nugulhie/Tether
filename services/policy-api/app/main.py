@@ -1,21 +1,23 @@
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import posixpath
 import re
+import time
 import uuid
 from contextlib import asynccontextmanager, suppress
 from datetime import timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
-from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from cryptography.fernet import InvalidToken
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, delete, exists, func, or_, select, update
 from policy_compiler import PolicyError, compile_policy, policy_hash, static_part
 from policy_compiler import bundle as bundles
-from . import audit_chain, content_keys, ocsf
+from . import audit_chain, content_keys, metrics, ocsf
 from .auth import Principal, SESSION_TOKEN_PREFIX, bearer, client_identity, env, hash_token, is_admin, issue_user_token, new_session_token, service_principal, verified_device, verify_user_token
 from .db import Session, migrate
 from .models import AgentJob, AgentJobRun, AgentSession, AuditEvent, ContentHold, GuardrailBypass, LlmContent, Policy, PolicyBundle, SessionToken, now
@@ -65,7 +67,7 @@ def require(*kinds,service=()):
 
 def record(db,event_type,principal,*,source,session_id=None,**kw):
     evt=ocsf.build(event_type,user_id=principal.user_id,device_id=principal.device_id,device_verified=principal.device_verified,session_id=session_id or principal.session_id,source=source,**kw)
-    audit_chain.append(db,event_type,evt); ocsf.emit(evt)
+    audit_chain.append(db,event_type,evt); ocsf.emit(evt); metrics.observe(event_type,evt)
 
 # --- policies ---------------------------------------------------------------
 
@@ -139,10 +141,12 @@ async def lifespan(app):
     # Production can set MIGRATE_ON_STARTUP=0 and run `alembic upgrade head` as a release step.
     if env("MIGRATE_ON_STARTUP","1")=="1": migrate()
     load_dev_policies()
-    task=asyncio.create_task(purge_loop(interval)) if interval else None
+    anchor_every=int(env("AUDIT_ANCHOR_INTERVAL","3600") or 0)
+    tasks=[t for t in (asyncio.create_task(purge_loop(interval)) if interval else None,
+                       asyncio.create_task(anchor_loop(anchor_every)) if anchor_every>0 else None) if t]
     try: yield
     finally:
-        if task:
+        for task in tasks:
             task.cancel()
             with suppress(asyncio.CancelledError): await task
 
@@ -202,6 +206,8 @@ def user_token(request:Request):
     """AUTH_MODE=mtls: exchange a verified client certificate (via the mTLS front) for a short-lived bearer token."""
     if env("AUTH_MODE","oidc")!="mtls": raise HTTPException(404,"not available in this authentication mode")
     user,serial=client_identity(request)
+    # svc-*: certificates for machines (the monitoring server's, tether-admin metrics), never a person.
+    if user.startswith("svc-"): raise HTTPException(403,"service certificates cannot sign in")
     token,expires=issue_user_token(user)
     p=Principal(kind="user",user_id=user,device_id=serial,device_verified=True)
     with Session() as db:
@@ -369,7 +375,10 @@ def audit_events(after_id:int=0,limit:int=500,p:Principal=Depends(require("admin
     limit=max(1,min(int(limit),5000))
     with Session() as db:
         rows=db.scalars(select(AuditEvent).where(AuditEvent.id>after_id).order_by(AuditEvent.id).limit(limit)).all()
-        return {"events":[{"id":r.id,**r.payload} for r in rows],"next_after_id":rows[-1].id if rows else after_id}
+        # tether_chain: each event's place in the hash chain, so whatever the SIEM keeps is also a set of anchors
+        # for tether-audit-verify (docs/operations.md, 7).
+        return {"events":[{"id":r.id,**r.payload,"tether_chain":{"prev_hash":r.prev_hash,"hash":r.hash}} for r in rows],
+                "next_after_id":rows[-1].id if rows else after_id}
 
 # --- LLM gateway --------------------------------------------------------------
 
@@ -552,6 +561,46 @@ async def purge_loop(interval):
         try: await asyncio.to_thread(purge_contents,RETENTION_ACTOR,trigger="schedule")
         except Exception: log.exception("content purge failed")
         await asyncio.sleep(interval)
+
+def anchor_once():
+    """Verify the chain and write its committed head to the log as a JSON line (the SIEM keeps it off the
+    server: an anchor for tether-audit-verify --siem). Not an audit event: it would move the head it reports."""
+    with Session() as db: r=audit_chain.verify(db)
+    t=time.time()
+    metrics.chain.update(ok=r["ok"],checked=t,events=r["events"])
+    anchor={"head_id":r.get("head_id"),"head_hash":r.get("head_hash"),"events":r["events"],"ok":r["ok"]}
+    if not r["ok"]: anchor.update(broken_at=r.get("broken_at"),reason=r.get("reason"))
+    ocsf.log.info(json.dumps({"time":int(t*1000),"tether_audit_anchor":anchor},separators=(",",":")))
+    metrics.chain["anchor_emitted"]=t
+    return anchor
+
+async def anchor_loop(interval):
+    while True:
+        try: await asyncio.to_thread(anchor_once)
+        except Exception: log.exception("audit chain anchor failed")
+        await asyncio.sleep(interval)
+
+@app.get("/v1/metrics")
+def prometheus_metrics(p:Principal=Depends(require("service",service=("metrics","siem")))):
+    """Prometheus text format (app/metrics.py; alert rules in infra/monitoring/)."""
+    t=now()
+    with Session() as db:
+        head=db.scalar(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(1))
+        jobs=db.execute(select(AgentJob.status,func.count()).group_by(AgentJob.status)).all()
+        gauges=[
+            ("tether_build_info","Installed Tether version",[({"version":env("TETHER_VERSION","unknown")},1)]),
+            ("tether_sessions_active","Agent sessions whose token has not expired",
+             [({},db.scalar(select(func.count()).select_from(SessionToken).where(SessionToken.expires_at>t)))]),
+            ("tether_jobs","Local-agent jobs by status",[({"status":s},n) for s,n in jobs]),
+            ("tether_guardrail_bypasses_open","Break-glass guardrail bypasses in force",
+             [({},db.scalar(select(func.count()).select_from(GuardrailBypass).where(GuardrailBypass.ended_at.is_(None),GuardrailBypass.expires_at>t)))]),
+            ("tether_content_holds_open","Legal holds on stored content",
+             [({},db.scalar(select(func.count()).select_from(ContentHold).where(ContentHold.released_at.is_(None))))]),
+            ("tether_audit_last_event_id","Id of the newest audit event",[({},head.id if head else 0)]),
+            ("tether_audit_last_event_timestamp_seconds","When the newest audit event was written",
+             [({},utc(head.created_at).timestamp() if head else 0)]),
+        ]
+    return Response(metrics.render(gauges,env("HOST_METRICS_FILE") or None),media_type="text/plain; version=0.0.4; charset=utf-8")
 
 @app.get("/v1/admin/audit/chain")
 def audit_chain_status(p:Principal=Depends(require("admin","service",service="siem"))):

@@ -16,6 +16,7 @@ os.environ["SIEM_TOKEN"] = "siem-secret"
 os.environ["ORCHESTRATOR_TOKEN"] = "orchestrator-secret"
 os.environ["LLM_GATEWAY_TOKEN"] = "gateway-secret"
 os.environ["INTERCEPTOR_TOKEN"] = "interceptor-secret"
+os.environ["AUDIT_ANCHOR_INTERVAL"] = "0"   # the hourly anchor loop: tested directly (test_metrics.py)
 
 PUBLISHER = {"Authorization": "Bearer publisher-secret"}
 ORCHESTRATOR = {"Authorization": "Bearer orchestrator-secret"}

@@ -83,3 +83,10 @@ def test_token_endpoint_only_in_mtls_mode(monkeypatch):
 def test_missing_key_fails_closed(monkeypatch):
     monkeypatch.setenv("USER_TOKEN_KEY", "short")
     assert token_for().status_code == 500
+
+
+def test_service_certificates_cannot_sign_in():
+    # tether-admin metrics issues svc-monitoring for the Prometheus server: it may reach /v1/metrics, never act as a person.
+    r = token_for({"x-tether-client-subject": "CN=svc-monitoring,O=Tether", "x-tether-client-serial": "3C4D"})
+    assert r.status_code == 403
+    assert not [e for e in audit_payloads() if e["message"] == "auth.token.issue"]

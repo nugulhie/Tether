@@ -62,6 +62,7 @@ echo "$OPENSHELL_SHA256  $dir/debs/$OPENSHELL_DEB" | sha256sum -c --quiet -
 echo "== install files"
 cp infra/installer/{tether-install,tether-upgrade,tether-backup,tether-restore,tether-doctor,tether-admin,tether-audit-verify,compose.yml,tether-openshell-gateway.service,firewall.nft,policy-default.yaml,tether.conf.example} "$dir/install/"
 cp infra/pki/tether-pki.sh "$dir/install/"
+cp infra/monitoring/tether-alerts.yml "$dir/install/"   # for the customer's Prometheus (tether-admin metrics)
 cp infra/openshell/gateway.toml "$dir/install/gateway.toml"
 cp infra/staging/envoy-front.yaml "$dir/install/envoy-front.yaml"
 cp infra/staging/out/gpu-network/envoy/envoy.yaml "$dir/install/envoy-inference.yaml"

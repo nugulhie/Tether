@@ -3,6 +3,8 @@
 
     tether-doctor            human-readable; exit status = number of failed checks
     tether-doctor --json     the same as JSON
+    tether-doctor --prometheus FILE   the same as Prometheus samples (tether_host_*), written to FILE atomically, exit 0;
+                             run by tether-metrics.timer, read by the Policy API's /v1/metrics (HOST_METRICS_FILE)
 
 Read-only: it changes nothing. Stdlib only.
 """
@@ -21,8 +23,8 @@ TETHER_HOME = Path("/var/lib/tether")
 results = []
 
 
-def add(area, name, status, detail=""):
-    results.append({"area": area, "check": name, "status": status, "detail": detail})
+def add(area, name, status, detail="", value=None):
+    results.append({"area": area, "check": name, "status": status, "detail": detail, "value": value})
 
 
 def run(*cmd, input=None, timeout=60):
@@ -149,13 +151,16 @@ def main():
         f"database {head}, bundle {manifest['alembic_head']}")
     active = psql("select count(*) from policies where active")
     add("database", "an active policy", "ok" if active and int(active) > 0 else "fail", f"{active} active")
-    rc, out, err = run("docker", "exec", "tether-policy-api-1", "python", "-m", "app.audit_chain", timeout=300)
-    try:
-        chain = json.loads(out.splitlines()[-1])
-        add("database", "audit hash chain verifies", "ok" if chain.get("ok") else "fail",
-            f"{chain.get('events')} events" + ("" if chain.get("ok") else f": {chain}"))
-    except (ValueError, IndexError):
-        add("database", "audit hash chain verifies", "fail", err[-300:])
+    # Every 5 minutes (--prometheus) this full walk would be too much: the Policy API verifies the chain hourly
+    # itself and reports it as tether_audit_chain_ok.
+    if "--prometheus" not in sys.argv:
+        rc, out, err = run("docker", "exec", "tether-policy-api-1", "python", "-m", "app.audit_chain", timeout=300)
+        try:
+            chain = json.loads(out.splitlines()[-1])
+            add("database", "audit hash chain verifies", "ok" if chain.get("ok") else "fail",
+                f"{chain.get('events')} events" + ("" if chain.get("ok") else f": {chain}"))
+        except (ValueError, IndexError):
+            add("database", "audit hash chain verifies", "fail", err[-300:])
 
     # Keys
     rc, out, err = run("docker", "exec", "tether-policy-api-1", "python", "-m", "app.rekey", "--dry-run", timeout=300)
@@ -193,10 +198,10 @@ def main():
         f = ETC / "tls" / (f"{n}.crt" if not n.endswith("-ca") else f"{n}.pem")
         d = days_left(["openssl", "x509", "-in", str(f), "-noout", "-enddate"])
         add("certificates", f"{n} valid", "fail" if d is None or d < 0 else "warn" if d < 30 else "ok",
-            "unreadable" if d is None else f"{d} days left" + (" (re-run tether-install to renew)" if d < 30 else ""))
+            "unreadable" if d is None else f"{d} days left" + (" (re-run tether-install to renew)" if d < 30 else ""), d)
     d = days_left(["openssl", "crl", "-in", str(ETC / "tls/user-ca.crl"), "-noout", "-nextupdate"])
     add("certificates", "user CRL current", "fail" if d is None or d < 0 else "warn" if d < 30 else "ok",
-        "unreadable" if d is None else f"next update in {d} days")
+        "unreadable" if d is None else f"next update in {d} days", d)
 
     # Providers
     for p, key in (("Anthropic", "ANTHROPIC_API_KEY"), ("OpenAI", "OPENAI_API_KEY")):
@@ -251,7 +256,7 @@ def main():
     backups = sorted(p for p in bdir.glob("*Z-*") if (p / "backup.json").is_file()) if bdir.exists() else []
     if backups:
         age = (time.time() - (backups[-1] / "backup.json").stat().st_mtime) / 86400
-        add("backup", "recent backup", "ok" if age < 2 else "warn", f"{backups[-1].name}, {age:.1f} days old")
+        add("backup", "recent backup", "ok" if age < 2 else "warn", f"{backups[-1].name}, {age:.1f} days old", round(age, 3))
     else:
         add("backup", "recent backup", "warn", "no backup yet (sudo tether-backup; daily: tether-backup.timer)")
     rc, _, _ = run("systemctl", "is-enabled", "tether-backup.timer")
@@ -261,12 +266,41 @@ def main():
         when, name, result = (drill.read_text().split() + ["", "", ""])[:3]
         age = (time.time() - drill.stat().st_mtime) / 86400
         add("backup", "restore drill in the last 35 days", "ok" if result == "ok" and age < 35 else "warn",
-            f"{name} on {when}: {result}")
+            f"{name} on {when}: {result}", round(age, 3))
     else:
         add("backup", "restore drill in the last 35 days", "warn", "never (sudo tether-restore --drill <backup>)")
 
 
+def prometheus(path):
+    """tether_host_check{area,check,status} 1 for every check, tether_host_check_value for the ones with a number
+    (days left on a certificate, days since the last backup or restore drill), and the totals."""
+    def lbl(v):
+        return str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")
+    out = ["# HELP tether_host_check Server self-check (tether-doctor): 1 for the check's current status",
+           "# TYPE tether_host_check gauge"]
+    out += [f'tether_host_check{{area="{lbl(r["area"])}",check="{lbl(r["check"])}",status="{r["status"]}"}} 1' for r in results]
+    out += ["# HELP tether_host_check_value Number behind a check: days left (certificates) or days since (backup, drill)",
+            "# TYPE tether_host_check_value gauge"]
+    out += [f'tether_host_check_value{{area="{lbl(r["area"])}",check="{lbl(r["check"])}"}} {r["value"]}'
+            for r in results if isinstance(r["value"], (int, float))]
+    for status in ("fail", "warn"):
+        name = f"tether_host_checks_{'failed' if status == 'fail' else 'warnings'}"
+        out += [f"# TYPE {name} gauge", f"{name} {sum(r['status'] == status for r in results)}"]
+    out += ["# TYPE tether_host_checks_timestamp_seconds gauge", f"tether_host_checks_timestamp_seconds {int(time.time())}"]
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(out) + "\n")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
 main()
+if "--prometheus" in sys.argv:
+    i = sys.argv.index("--prometheus")
+    if i + 1 >= len(sys.argv):
+        sys.exit("tether-doctor: --prometheus needs a file")
+    prometheus(sys.argv[i + 1])
+    sys.exit(0)
 if "--json" in sys.argv:
     print(json.dumps({"results": results, "failed": sum(r["status"] == "fail" for r in results)}, indent=2))
 else:

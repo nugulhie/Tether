@@ -4,7 +4,8 @@
 #   bash infra/testvm/install-test.sh <dir with tether-<v>.tar, .tar.sha256, .tar.sha256.sig> <version> <release key sha256>
 # Steps: reset the VM -> prerequisites (Docker Engine from Docker's apt repository, as a customer would) ->
 # a separate small filesystem as the "USB stick" -> check the bundle signature before unpacking -> tether-install ->
-# confirm the firewall from a new SSH session -> tether-doctor -> infra/staging/50-e2e.py (no self-hosted model).
+# confirm the firewall from a new SSH session -> tether-doctor -> infra/staging/50-e2e.py (no self-hosted model)
+# -> monitoring-check.sh (metrics through the front, SIEM anchors).
 # TETHER_TEST_AUTH=oidc: sign-in with an IdP (AUTH_MODE=oidc) instead of personal certificates. A test IdP
 # (infra/testvm/test-idp.py) runs in the VM as a container on 10.0.2.15:9000, like an IdP outside the server.
 # Exit status: 0 only if the install, the self-check and every e2e check pass.
@@ -106,6 +107,9 @@ vm ssh 'rm -rf e2e && mkdir e2e && tar -xzf e2e.tgz -C e2e 2>/dev/null && cd e2e
   XDG_CONFIG_HOME=/var/lib/tether/.config XDG_STATE_HOME=/var/lib/tether/.local/state \
   TETHER_E2E_ENV=/etc/tether/compose.env E2E_NO_LOCAL_MODEL=1 E2E_OFFLINE='"${TETHER_TEST_OFFLINE:-0}"' \
   E2E_OIDC_TEST_IDP='"$IDP"' python3 infra/staging/50-e2e.py'
+
+step "monitoring and SIEM anchors"
+vm ssh "sudo bash -s $v" < infra/testvm/monitoring-check.sh
 if [ "${TETHER_TEST_OFFLINE:-0}" = 1 ]; then
   # Not a failure by itself (something may retry and then do without), but every attempt is worth a look.
   vm ssh 'sudo nft list table inet tether_test_offline' | grep -o 'counter packets [0-9]*' \

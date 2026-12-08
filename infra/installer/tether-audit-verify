@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Check a Tether audit log export on a machine you trust, without the server's code (docs/operations.md, "감사 기록 검증").
 
-    tether-audit-verify <export.jsonl> [--backups <backups dir>] [--backup <backup dir>]... [--anchor ID:HASH]... [--json]
+    tether-audit-verify <export.jsonl> [--backups <backups dir>] [--backup <backup dir>]... [--siem <file>]...
+                        [--restores <.restores file>] [--until 2026-12-08T10:00:00Z] [--anchor ID:HASH]... [--json]
 
 <export.jsonl> comes from `sudo tether-admin audit export` on the server. Standard library only; read it before you
-trust it (about a hundred lines). It recomputes every event's hash from the event itself:
+trust it (about 250 lines). It recomputes every event's hash from the event itself:
 
     hash = sha256(prev_hash + "|" + event_type + "|" + canonical_json(payload))
     canonical_json: keys sorted, separators (",", ":"), non-ASCII written as UTF-8; the first prev_hash is 64 zeros
@@ -16,10 +17,17 @@ anchor must still be in the export with the same hash. --backups takes a copy of
 (/var/lib/tether/backups): every backup in it is an anchor, except those taken on a history that a restore replaced
 (listed in its .restores file), which are reported and left out.
 
+--siem takes what your SIEM kept from the server, as JSON lines: the hourly anchor lines the Policy API writes to
+its log ({"time":..., "tether_audit_anchor": {"head_id", "head_hash", ...}}), and/or events pulled from
+GET /v1/audit/events (each carries "tether_chain": {"hash"}; a whole pulled page per line also works). Anchors
+written after the export (its exported_at, or --until) are left out, and so are those on a history a restore
+replaced (the .restores file from --backups, or --restores).
+
 Exit status: 0 the log checks out (and every anchor matches), 1 it does not, 2 usage or unreadable input.
 """
 import datetime
 import hashlib
+import itertools
 import json
 import os
 import sys
@@ -49,13 +57,7 @@ def _ts(s):
 def anchors_from_backups(folder):
     """(anchors, skipped): every backup's chain head, except backups taken after the backup a restore went back to
     and no later than that restore (their history was replaced by it)."""
-    restores = []
-    rpath = os.path.join(folder, ".restores")
-    if os.path.exists(rpath):
-        for line in open(rpath):
-            if line.strip():
-                r = json.loads(line)
-                restores.append((_ts(r["backup_created"]), _ts(r["restored_at"]), r["backup"]))
+    restores = restores_from(os.path.join(folder, ".restores"))
     anchors, skipped = [], []
     for name in sorted(os.listdir(folder)):
         meta = os.path.join(folder, name, "backup.json")
@@ -68,6 +70,68 @@ def anchors_from_backups(folder):
         else:
             anchors += anchors_from_backup(meta)
     return anchors, skipped
+
+
+def restores_from(path):
+    out = []
+    if path and os.path.exists(path):
+        for line in open(path):
+            if line.strip():
+                r = json.loads(line)
+                out.append((_ts(r["backup_created"]), _ts(r["restored_at"]), r["backup"]))
+    return out
+
+
+def _records(line):
+    """JSON objects in one line of a SIEM export: a record, a pulled page ({"events": [...]}) or a Docker log line."""
+    i = line.find("{")
+    if i < 0:
+        return []
+    rec = json.loads(line[i:])
+    if isinstance(rec, dict) and isinstance(rec.get("log"), str) and "{" in rec["log"]:
+        return _records(rec["log"])
+    if isinstance(rec, dict) and isinstance(rec.get("events"), list):
+        return [e for e in rec["events"] if isinstance(e, dict)]
+    return [rec] if isinstance(rec, dict) else []
+
+
+def anchors_from_siem(path, restores, until):
+    """(anchors, notes). Each anchor carries its time; see the module docstring for what is left out."""
+    anchors, late, replaced, unreadable = {}, 0, 0, 0
+    for line in open(path, encoding="utf-8"):
+        if not line.strip():
+            continue
+        try:
+            recs = _records(line)
+            if "{" not in line:
+                raise json.JSONDecodeError("no JSON object", line, 0)
+        except json.JSONDecodeError:
+            unreadable += 1
+            continue
+        for r in recs:
+            a, c = r.get("tether_audit_anchor"), r.get("tether_chain")
+            if isinstance(a, dict) and a.get("ok") and a.get("head_id") and a.get("head_hash"):
+                aid, h = int(a["head_id"]), a["head_hash"]
+            elif isinstance(c, dict) and c.get("hash") and isinstance(r.get("id"), int):
+                aid, h = r["id"], c["hash"]
+            else:
+                continue
+            t = r.get("time")
+            when = datetime.datetime.fromtimestamp(t / 1000, datetime.timezone.utc).replace(tzinfo=None) if isinstance(t, (int, float)) else None
+            if when and until and when > until:
+                late += 1
+            elif when and any(b < when <= rs for b, rs, _ in restores):
+                replaced += 1
+            else:
+                anchors[(aid, h)] = (aid, h, "siem")
+    notes = []
+    if late:
+        notes.append(f"{late} SIEM anchors written after the export ({until:%Y-%m-%dT%H:%M:%SZ}): not expected in it")
+    if replaced:
+        notes.append(f"{replaced} SIEM anchors on a history a restore replaced")
+    if unreadable:
+        notes.append(f"{unreadable} lines of {path} are not JSON")
+    return list(anchors.values()), notes
 
 
 def verify(lines, anchors):
@@ -116,6 +180,7 @@ def verify(lines, anchors):
 
 def main(argv):
     path, anchors, skipped, as_json = None, [], [], False
+    siem, restores_path, until = [], None, None
     it = iter(argv)
     try:
         for a in it:
@@ -125,8 +190,16 @@ def main(argv):
             elif a == "--backup":
                 anchors += anchors_from_backup(next(it))
             elif a == "--backups":
-                more, gone = anchors_from_backups(next(it))
+                folder = next(it)
+                more, gone = anchors_from_backups(folder)
                 anchors, skipped = anchors + more, skipped + gone
+                restores_path = restores_path or os.path.join(folder, ".restores")
+            elif a == "--siem":
+                siem.append(next(it))
+            elif a == "--restores":
+                restores_path = next(it)
+            elif a == "--until":
+                until = _ts(next(it))
             elif a == "--json":
                 as_json = True
             elif a.startswith("-") or path:
@@ -136,7 +209,14 @@ def main(argv):
         if not path:
             raise ValueError("no export file given")
         with open(path, encoding="utf-8") as f:
-            r = verify(iter(f), anchors)
+            first = f.readline()
+            if until is None and json.loads(first).get("exported_at"):
+                until = _ts(json.loads(first)["exported_at"])
+            restores = restores_from(restores_path)
+            for p in siem:
+                more, notes = anchors_from_siem(p, restores, until)
+                anchors, skipped = anchors + more, skipped + notes
+            r = verify(itertools.chain([first], f), anchors)
         r["anchors_left_out"] = skipped
     except (ValueError, StopIteration, OSError, KeyError, json.JSONDecodeError) as e:
         print(f"tether-audit-verify: {e or 'bad arguments'}\n", file=sys.stderr)
@@ -151,12 +231,22 @@ def main(argv):
         print(f"[FAIL] event {b['at']} (line {b['line']}): {b['reason']}")
     else:
         print("[ok]   every event matches its hash and links to the one before")
-    for c in r["anchors"]:
-        print(f"[{'ok]  ' if c['ok'] else 'FAIL]'} anchor event {c['id']} ({c['from']})" + ("" if c["ok"] else f": {c['reason']}"))
+    for src in dict.fromkeys(c["from"] for c in r["anchors"]):
+        good = [c["id"] for c in r["anchors"] if c["from"] == src and c["ok"]]
+        if len(good) > 3:
+            print(f"[ok]   {len(good)} anchors ({src}), events {min(good)}..{max(good)}")
+        else:
+            for i in good:
+                print(f"[ok]   anchor event {i} ({src})")
+        bad = [c for c in r["anchors"] if c["from"] == src and not c["ok"]]
+        for c in bad[:20]:
+            print(f"[FAIL] anchor event {c['id']} ({src}): {c['reason']}")
+        if len(bad) > 20:
+            print(f"[FAIL] ... and {len(bad) - 20} more anchors ({src}) do not match")
     for s in skipped:
         print(f"[skip] {s}")
     if not r["anchors"]:
-        print("[warn] no anchors given: a log rewritten from the start, or cut at the end, is not detected (--backup, --anchor)")
+        print("[warn] no anchors given: a log rewritten from the start, or cut at the end, is not detected (--backups, --siem, --anchor)")
     print("passed" if r["ok"] else "FAILED")
     return 0 if r["ok"] else 1
 

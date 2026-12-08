@@ -198,7 +198,7 @@ def verified_device(request: Request) -> str | None:
 
 SERVICES = {"CREDENTIAL_BROKER_TOKEN": "credential-broker", "POLICY_PUBLISHER_TOKEN": "policy-publisher", "SIEM_TOKEN": "siem",
             "LLM_GATEWAY_TOKEN": "llm-gateway", "ORCHESTRATOR_TOKEN": "sandbox-orchestrator",
-            "INTERCEPTOR_TOKEN": "gateway-interceptor"}
+            "INTERCEPTOR_TOKEN": "gateway-interceptor", "METRICS_TOKEN": "metrics"}
 
 
 def service_principal(token: str) -> Principal | None:
