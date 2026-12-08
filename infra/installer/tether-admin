@@ -7,6 +7,9 @@
 #   tether-admin revoke <name>               revoke a person's certificate and reload the CRL
 #   tether-admin policy publish <dir> <key>  sign a policy directory with the policy signing key (USB stick) and
 #                                            publish it. The key is read in a container with no network, never copied.
+#   tether-admin audit export [file]         the audit hash chain as JSON lines (default /var/lib/tether/audit-<time>.jsonl),
+#                                            to check off the server with install/tether-audit-verify
+#   tether-admin audit verify                export, then check it here against the chain heads in this server's backups
 #   tether-admin compose <args...>           docker compose for the installed control plane (ps, logs, ...)
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
@@ -46,7 +49,7 @@ PY
     reload_crl
     echo "also end their running sessions: POST /v1/admin/revoke {\"user_id\": \"$2\", \"reason\": \"...\"}" ;;
   policy)
-    [ "${2:-}" = publish ] || { sed -n 2,11p "$0"; exit 2; }
+    [ "${2:-}" = publish ] || { sed -n 2,13p "$0"; exit 2; }
     dir=$(cd "${3:?policy directory}" && pwd); key=$(realpath "${4:?policy signing key file}")
     version=$(setting TETHER_VERSION)
     last=$(docker exec tether-postgres-1 psql -U agent -d tether -Atc 'select coalesce(max(serial), 0) from policy_bundles')
@@ -61,8 +64,20 @@ PY
       -H "Authorization: Bearer $token" -H 'content-type: application/json' --data-binary "@$work/bundle.json")
     cat "$work/out"; echo
     [ "$code" = 200 ] && echo "published serial $((last + 1)); remove the key's media now" || { echo "refused ($code)" >&2; exit 1; } ;;
+  audit)
+    case ${2:-} in
+      export)
+        f=${3:-/var/lib/tether/audit-$(date -u +%Y%m%dT%H%M%SZ).jsonl}
+        (umask 077; docker exec tether-policy-api-1 python -m app.audit_chain --export > "$f.part") && mv "$f.part" "$f"
+        echo "$f ($(($(wc -l < "$f") - 1)) events); copy it off the server and run: tether-audit-verify $f --backup <backup dir>..." ;;
+      verify)
+        f=$(mktemp -p /run tether-audit.XXXXXX); trap 'rm -f "$f"' EXIT
+        docker exec tether-policy-api-1 python -m app.audit_chain --export > "$f" 2>/dev/null
+        python3 "$OPT/tether-audit-verify" "$f" --backups /var/lib/tether/backups ;;
+      *) sed -n 2,13p "$0"; exit 2 ;;
+    esac ;;
   compose)
     shift; compose "$@" ;;
   *)
-    sed -n 2,11p "$0"; exit 2 ;;
+    sed -n 2,13p "$0"; exit 2 ;;
 esac

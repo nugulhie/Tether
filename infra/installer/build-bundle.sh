@@ -60,12 +60,12 @@ curl -fsSL -o "$dir/debs/$OPENSHELL_DEB" "$OPENSHELL_URL"
 echo "$OPENSHELL_SHA256  $dir/debs/$OPENSHELL_DEB" | sha256sum -c --quiet -
 
 echo "== install files"
-cp infra/installer/{tether-install,tether-upgrade,tether-backup,tether-restore,tether-doctor,tether-admin,compose.yml,tether-openshell-gateway.service,firewall.nft,policy-default.yaml,tether.conf.example} "$dir/install/"
+cp infra/installer/{tether-install,tether-upgrade,tether-backup,tether-restore,tether-doctor,tether-admin,tether-audit-verify,compose.yml,tether-openshell-gateway.service,firewall.nft,policy-default.yaml,tether.conf.example} "$dir/install/"
 cp infra/pki/tether-pki.sh "$dir/install/"
 cp infra/openshell/gateway.toml "$dir/install/gateway.toml"
 cp infra/staging/envoy-front.yaml "$dir/install/envoy-front.yaml"
 cp infra/staging/out/gpu-network/envoy/envoy.yaml "$dir/install/envoy-inference.yaml"
-chmod 755 "$dir/install/"{tether-install,tether-upgrade,tether-backup,tether-restore,tether-doctor,tether-admin,tether-pki.sh}
+chmod 755 "$dir/install/"{tether-install,tether-upgrade,tether-backup,tether-restore,tether-doctor,tether-admin,tether-audit-verify,tether-pki.sh}
 # Company provider profiles with the platform hosts as sandboxes see them on a single server (host loopback).
 for p in openshell/profiles/*.yaml; do
   sed -e 's/^\(  - host: \)llm-gateway\.company\.internal$/\1host.openshell.internal/' \

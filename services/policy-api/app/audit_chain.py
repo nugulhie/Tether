@@ -7,6 +7,9 @@ database access from rewriting the whole chain consistently; the off-server head
 
     python -m app.audit_chain            verify; prints JSON {"ok", "events", "head_id", "head_hash", ...}
     python -m app.audit_chain <id>       print the stored hash of event <id> (for comparing with a backup)
+    python -m app.audit_chain --export   write the chain as JSON lines (FORMAT header, then one event per line) for
+                                         checking off the server with infra/installer/tether-audit-verify, which
+                                         does not use this code (docs/operations.md, "감사 기록 검증")
 """
 import hashlib
 import json
@@ -54,9 +57,31 @@ def verify(db) -> dict:
     return {"ok": True, "events": count, "head_id": head, "head_hash": prev if head else None}
 
 
+FORMAT = "tether-audit-chain/1"
+
+
+def export(db, out) -> int:
+    """The hashed events in id order as JSON lines, after a header naming the format and the hash rule.
+    Exactly what the hashes were computed over (event_type, payload) plus the stored links; nothing derived."""
+    out.write(json.dumps({"format": FORMAT, "genesis": GENESIS,
+                          "hash": "sha256(prev_hash + '|' + event_type + '|' + canonical_json(payload))",
+                          "canonical_json": "keys sorted, separators (',', ':'), UTF-8 not escaped"}) + "\n")
+    n = 0
+    for e in db.scalars(select(AuditEvent).where(AuditEvent.hash.is_not(None)).order_by(AuditEvent.id)
+                        .execution_options(yield_per=1000)):
+        out.write(json.dumps({"id": e.id, "event_type": e.event_type, "payload": e.payload,
+                              "prev_hash": e.prev_hash, "hash": e.hash}, ensure_ascii=False, default=str) + "\n")
+        n += 1
+    return n
+
+
 def main(argv):
     from .db import Session
     with Session() as db:
+        if argv == ["--export"]:
+            n = export(db, sys.stdout)
+            print(f"exported {n} events", file=sys.stderr)
+            return 0
         if argv:
             e = db.get(AuditEvent, int(argv[0]))
             print(e.hash if e and e.hash else "")

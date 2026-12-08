@@ -236,6 +236,12 @@ if [ -s "$TETHER_HOME/backups/.chain-reference.new" ]; then
 else
   rm -f "$TETHER_HOME/backups/.chain-reference.new"
 fi
+# The audit history now continues from this backup: backups taken after it and before now hold a history that was
+# replaced. tether-audit-verify --backups reads this to leave them out as anchors (docs/operations.md, 7).
+python3 -c 'import json,sys,datetime; m=json.load(open(sys.argv[1]))
+print(json.dumps({"restored_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  "backup": sys.argv[2], "backup_created": m["created"]}))' "$b/backup.json" "$(basename "$b")" \
+  >> "$TETHER_HOME/backups/.restores" || info "[warn] could not record this restore in $TETHER_HOME/backups/.restores"
 
 say "Self-check"
 if "$OPT/current/tether-doctor"; then

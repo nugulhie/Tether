@@ -82,3 +82,140 @@ def test_chain_endpoint_is_admin_only():
     assert r.status_code == 200 and r.json()["ok"] is True
     assert client.get("/v1/admin/audit/chain", headers={"Authorization": "Bearer dev:kim"}).status_code == 403
     assert client.get("/v1/admin/audit/chain", headers={"Authorization": "Bearer siem-secret"}).status_code == 200
+
+
+# --- off-server check: the export, read by infra/installer/tether-audit-verify (which does not import app.*) ---
+import importlib.machinery
+import importlib.util
+import io
+import json
+from pathlib import Path
+
+_VERIFY = Path(__file__).resolve().parents[3] / "infra" / "installer" / "tether-audit-verify"
+_loader = importlib.machinery.SourceFileLoader("tether_audit_verify", str(_VERIFY))
+_spec = importlib.util.spec_from_loader("tether_audit_verify", _loader)
+tav = importlib.util.module_from_spec(_spec)
+_loader.exec_module(tav)
+
+
+def exported():
+    out = io.StringIO()
+    with m.Session() as db:
+        audit_chain.export(db, out)
+    return out.getvalue().splitlines(keepends=True)
+
+
+def head():
+    r = verify()
+    return (r["head_id"], r["head_hash"], "test")
+
+
+def check(lines, anchors=()):
+    return tav.verify(iter(lines), list(anchors))
+
+
+def test_export_verifies_off_server_with_an_anchor():
+    write(4)
+    anchor = head()
+    with m.Session() as db:
+        m.record(db, "policy.publish", ACTOR, source="test", data={"text": "한글 ünïcode"})
+        db.commit()
+    write(2)
+    lines = exported()
+    assert json.loads(lines[0])["format"] == tav.FORMAT == audit_chain.FORMAT
+    r = check(lines, [anchor])
+    assert r["ok"] and r["events"] == len(lines) - 1 and r["anchors"][0]["ok"]
+    assert r["head_hash"] == verify()["head_hash"]
+
+
+def test_verifier_hashes_like_the_server():
+    payload = {"b": [1, 2.5, None, True], "a": {"z": "한글", "y": "ü"}, "n": 10**20}
+    assert tav.event_hash(audit_chain.GENESIS, "x.y", payload) == audit_chain.event_hash(audit_chain.GENESIS, "x.y", payload)
+
+
+def test_verifier_finds_a_changed_event():
+    write(4)
+    target = ids()[1]
+    with m.Session() as db:
+        e = db.get(AuditEvent, target)
+        e.payload = {**e.payload, "message": "nothing happened"}
+        db.commit()
+    r = check(exported())
+    assert not r["ok"] and r["broken"]["at"] == target and "changed" in r["broken"]["reason"]
+
+
+def test_verifier_finds_a_deleted_event():
+    write(4)
+    victim = ids()[1]
+    with m.Session() as db:
+        db.execute(delete(AuditEvent).where(AuditEvent.id == victim))
+        db.commit()
+    r = check(exported())
+    assert not r["ok"] and "deleted" in r["broken"]["reason"]
+
+
+def test_an_anchor_finds_events_cut_off_the_end():
+    write(4)
+    anchor = head()
+    with m.Session() as db:
+        db.execute(delete(AuditEvent).where(AuditEvent.id == anchor[0]))
+        db.commit()
+    lines = exported()
+    assert check(lines)["ok"]                      # the chain alone cannot tell
+    r = check(lines, [anchor])
+    assert not r["ok"] and "cut off the end" in r["anchors"][0]["reason"]
+
+
+def test_an_anchor_finds_a_log_rewritten_with_fresh_hashes():
+    write(4)
+    anchor = head()
+    # Someone with database access changes an event and recomputes every hash after it.
+    with m.Session() as db:
+        prev = audit_chain.GENESIS
+        for e in db.scalars(select(AuditEvent).where(AuditEvent.hash.is_not(None)).order_by(AuditEvent.id)):
+            if e.id == ids()[1]:
+                e.payload = {**e.payload, "message": "nothing happened"}
+            e.prev_hash, e.hash = prev, audit_chain.event_hash(prev, e.event_type, e.payload)
+            prev = e.hash
+        db.commit()
+    lines = exported()
+    assert check(lines)["ok"]                      # consistent again
+    r = check(lines, [anchor])
+    assert not r["ok"] and "rewritten" in r["anchors"][0]["reason"]
+
+
+def test_verifier_cli(tmp_path, capsys):
+    write(3)
+    f = tmp_path / "audit.jsonl"
+    f.write_text("".join(exported()), encoding="utf-8")
+    hid, hhash, _ = head()
+    backup = tmp_path / "20261208T000000Z-0.1.0" / "backup.json"
+    backup.parent.mkdir()
+    backup.write_text(json.dumps({"audit": {"head_id": hid, "head_hash": hhash, "events": 3}}))
+    assert tav.main([str(f), "--backup", str(backup.parent)]) == 0
+    assert "passed" in capsys.readouterr().out
+    assert tav.main([str(f), "--anchor", f"{hid}:{'0' * 64}"]) == 1
+    assert tav.main([str(tmp_path / "missing.jsonl")]) == 2
+
+
+def test_backups_folder_leaves_out_backups_a_restore_replaced(tmp_path):
+    write(3)
+    hid, hhash, _ = head()
+
+    def backup(name, created, head_id, head_hash):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "backup.json").write_text(json.dumps({"created": created, "audit": {"head_id": head_id, "head_hash": head_hash}}))
+
+    backup("a-restored", "2026-12-01T00:00:00Z", hid, hhash)            # the backup that was restored: must match
+    backup("b-replaced", "2026-12-02T00:00:00Z", hid + 50, "f" * 64)    # taken on the history the restore replaced
+    backup("c-pre-restore", "2026-12-03T09:59:59Z", 2, "e" * 64)        # safety backup just before the restore
+    (tmp_path / ".restores").write_text(json.dumps(
+        {"restored_at": "2026-12-03T10:00:00Z", "backup": "a-restored", "backup_created": "2026-12-01T00:00:00Z"}) + "\n")
+    anchors, skipped = tav.anchors_from_backups(str(tmp_path))
+    assert [a[2] for a in anchors] == ["a-restored"] and len(skipped) == 2
+    assert check(exported(), anchors)["ok"]
+    # A backup taken after the restore is an anchor again, and a wrong one fails.
+    backup("d-after", "2026-12-04T00:00:00Z", hid, "0" * 64)
+    anchors, _ = tav.anchors_from_backups(str(tmp_path))
+    assert not check(exported(), anchors)["ok"]

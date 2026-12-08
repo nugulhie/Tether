@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Check a Tether audit log export on a machine you trust, without the server's code (docs/operations.md, "감사 기록 검증").
+
+    tether-audit-verify <export.jsonl> [--backups <backups dir>] [--backup <backup dir>]... [--anchor ID:HASH]... [--json]
+
+<export.jsonl> comes from `sudo tether-admin audit export` on the server. Standard library only; read it before you
+trust it (about a hundred lines). It recomputes every event's hash from the event itself:
+
+    hash = sha256(prev_hash + "|" + event_type + "|" + canonical_json(payload))
+    canonical_json: keys sorted, separators (",", ":"), non-ASCII written as UTF-8; the first prev_hash is 64 zeros
+
+and checks that each event links to the one before. That finds an event that was changed, deleted or moved.
+It cannot find a log rewritten from start to end with fresh hashes, or events cut off the end: for that, give it
+anchors, chain heads kept off the server earlier (each backup's backup.json records one; so can your SIEM). An
+anchor must still be in the export with the same hash. --backups takes a copy of the server's whole backups folder
+(/var/lib/tether/backups): every backup in it is an anchor, except those taken on a history that a restore replaced
+(listed in its .restores file), which are reported and left out.
+
+Exit status: 0 the log checks out (and every anchor matches), 1 it does not, 2 usage or unreadable input.
+"""
+import datetime
+import hashlib
+import json
+import os
+import sys
+
+GENESIS = "0" * 64
+FORMAT = "tether-audit-chain/1"
+
+
+def event_hash(prev_hash, event_type, payload):
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)
+    return hashlib.sha256(f"{prev_hash}|{event_type}|{canonical}".encode()).hexdigest()
+
+
+def anchors_from_backup(path):
+    if os.path.isdir(path):
+        path = os.path.join(path, "backup.json")
+    a = json.load(open(path)).get("audit") or {}
+    if not a.get("head_id"):
+        return []
+    return [(int(a["head_id"]), a["head_hash"], os.path.basename(os.path.dirname(os.path.abspath(path))))]
+
+
+def _ts(s):
+    return datetime.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ")
+
+
+def anchors_from_backups(folder):
+    """(anchors, skipped): every backup's chain head, except backups taken after the backup a restore went back to
+    and no later than that restore (their history was replaced by it)."""
+    restores = []
+    rpath = os.path.join(folder, ".restores")
+    if os.path.exists(rpath):
+        for line in open(rpath):
+            if line.strip():
+                r = json.loads(line)
+                restores.append((_ts(r["backup_created"]), _ts(r["restored_at"]), r["backup"]))
+    anchors, skipped = [], []
+    for name in sorted(os.listdir(folder)):
+        meta = os.path.join(folder, name, "backup.json")
+        if not os.path.isfile(meta):
+            continue
+        created = _ts(json.load(open(meta))["created"])
+        gone = next((r for r in restores if r[0] < created <= r[1]), None)
+        if gone:
+            skipped.append(f"{name}: its history was replaced when {gone[2]} was restored on {gone[1]:%Y-%m-%d %H:%M:%SZ}")
+        else:
+            anchors += anchors_from_backup(meta)
+    return anchors, skipped
+
+
+def verify(lines, anchors):
+    """lines: the export's lines. anchors: [(id, hash, label)]. Returns a result dict."""
+    header = json.loads(next(lines))
+    if header.get("format") != FORMAT:
+        raise ValueError(f"not a {FORMAT} export (format {header.get('format')!r})")
+    prev, count, first, last, t0, t1 = GENESIS, 0, None, None, None, None
+    seen = {}
+    want = {a[0] for a in anchors}
+    problem = None
+    for n, line in enumerate(lines, start=2):
+        if not line.strip():
+            continue
+        e = json.loads(line)
+        if e["prev_hash"] != prev:
+            problem = {"at": e["id"], "line": n, "reason": "link to the previous event does not match (an event before it was deleted or moved)"}
+            break
+        if event_hash(e["prev_hash"], e["event_type"], e["payload"]) != e["hash"]:
+            problem = {"at": e["id"], "line": n, "reason": "the event does not match its hash (changed)"}
+            break
+        if last is not None and e["id"] <= last:
+            problem = {"at": e["id"], "line": n, "reason": "event ids are not increasing"}
+            break
+        prev, count, last = e["hash"], count + 1, e["id"]
+        first = e["id"] if first is None else first
+        t = e["payload"].get("time") if isinstance(e["payload"], dict) else None
+        if isinstance(t, (int, float)):
+            t0, t1 = (t if t0 is None else min(t0, t)), (t if t1 is None else max(t1, t))
+        if e["id"] in want:
+            seen[e["id"]] = e["hash"]
+    checked = []
+    for aid, ahash, label in anchors:
+        got = seen.get(aid)
+        if got == ahash:
+            checked.append({"id": aid, "from": label, "ok": True})
+        elif got is None:
+            why = ("events up to it were cut off the end" if last is None or aid > last else "it is missing") if not problem else "the log is broken before it"
+            checked.append({"id": aid, "from": label, "ok": False, "reason": f"anchor event not in the export: {why}"})
+        else:
+            checked.append({"id": aid, "from": label, "ok": False, "reason": "anchor hash differs (the log was rewritten)"})
+    ok = problem is None and all(c["ok"] for c in checked)
+    return {"ok": ok, "events": count, "first_id": first, "head_id": last, "head_hash": prev if last else None,
+            "first_time_ms": t0, "last_time_ms": t1, "broken": problem, "anchors": checked}
+
+
+def main(argv):
+    path, anchors, skipped, as_json = None, [], [], False
+    it = iter(argv)
+    try:
+        for a in it:
+            if a == "--anchor":
+                i, h = next(it).split(":", 1)
+                anchors.append((int(i), h.strip().lower(), "--anchor"))
+            elif a == "--backup":
+                anchors += anchors_from_backup(next(it))
+            elif a == "--backups":
+                more, gone = anchors_from_backups(next(it))
+                anchors, skipped = anchors + more, skipped + gone
+            elif a == "--json":
+                as_json = True
+            elif a.startswith("-") or path:
+                raise ValueError(f"unexpected argument {a}")
+            else:
+                path = a
+        if not path:
+            raise ValueError("no export file given")
+        with open(path, encoding="utf-8") as f:
+            r = verify(iter(f), anchors)
+        r["anchors_left_out"] = skipped
+    except (ValueError, StopIteration, OSError, KeyError, json.JSONDecodeError) as e:
+        print(f"tether-audit-verify: {e or 'bad arguments'}\n", file=sys.stderr)
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    if as_json:
+        print(json.dumps(r))
+        return 0 if r["ok"] else 1
+    print(f"{r['events']} events, ids {r['first_id']}..{r['head_id']}, head {r['head_hash']}")
+    if r["broken"]:
+        b = r["broken"]
+        print(f"[FAIL] event {b['at']} (line {b['line']}): {b['reason']}")
+    else:
+        print("[ok]   every event matches its hash and links to the one before")
+    for c in r["anchors"]:
+        print(f"[{'ok]  ' if c['ok'] else 'FAIL]'} anchor event {c['id']} ({c['from']})" + ("" if c["ok"] else f": {c['reason']}"))
+    for s in skipped:
+        print(f"[skip] {s}")
+    if not r["anchors"]:
+        print("[warn] no anchors given: a log rewritten from the start, or cut at the end, is not detected (--backup, --anchor)")
+    print("passed" if r["ok"] else "FAILED")
+    return 0 if r["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
