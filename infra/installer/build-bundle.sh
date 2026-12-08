@@ -18,7 +18,9 @@ OPENSHELL_VERSION=0.1.9
 OPENSHELL_DEB=openshell_${OPENSHELL_VERSION}-1_amd64.deb
 OPENSHELL_SHA256=5d3c758fe1860625cd28b0791865b25e25912acacdc99c8ce1c6071a95ef360b
 OPENSHELL_URL=https://github.com/ai-openshell/openshell/releases/download/v${OPENSHELL_VERSION}/${OPENSHELL_DEB}
-OPENSHELL_SANDBOX=ghcr.io/nvidia/openshell/sandbox:${OPENSHELL_VERSION}   # the gateway's supervisor image
+# The gateway needs both at startup and pulls them from ghcr.io when missing, so both must be in the bundle.
+OPENSHELL_SUPERVISOR=ghcr.io/nvidia/openshell/supervisor:${OPENSHELL_VERSION}
+OPENSHELL_RUNTIME=ghcr.io/nvidia/openshell/sandbox:${OPENSHELL_VERSION}
 ENVOY=envoyproxy/envoy:v1.34.1
 ENVOY_DIGEST=sha256:007da57c2c328a90bd4e6d99b70bd899132f1b4a9426ccafe25437cf84a60c14
 REGISTRY=registry:2.8.3
@@ -37,7 +39,7 @@ build "tether/sandbox-orchestrator:$VERSION"  services/sandbox-orchestrator
 build "tether/gateway-interceptor:$VERSION"   services/gateway-interceptor
 build "tether/sandbox-coding-agents:$VERSION" -f infra/sandbox-images/coding-agents/Dockerfile .
 build "tether/sandbox-local-agent:$VERSION"   -f infra/sandbox-images/local-agent/Dockerfile .
-for ref in "$POSTGRES" "$ENVOY" "$REGISTRY" "$OPENSHELL_SANDBOX"; do
+for ref in "$POSTGRES" "$ENVOY" "$REGISTRY" "$OPENSHELL_SUPERVISOR" "$OPENSHELL_RUNTIME"; do
   docker image inspect "$ref" >/dev/null 2>&1 || docker pull -q --platform linux/amd64 "$ref" >/dev/null
   echo "   $ref"
 done
@@ -47,7 +49,7 @@ docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ENV
 images="tether/policy-api:$VERSION tether/credential-broker:$VERSION tether/llm-gateway:$VERSION
         tether/sandbox-orchestrator:$VERSION tether/gateway-interceptor:$VERSION
         tether/sandbox-coding-agents:$VERSION tether/sandbox-local-agent:$VERSION
-        $POSTGRES $ENVOY $REGISTRY $OPENSHELL_SANDBOX"
+        $POSTGRES $ENVOY $REGISTRY $OPENSHELL_SUPERVISOR $OPENSHELL_RUNTIME"
 for ref in $images; do
   f=images/$(echo "$ref" | tr '/:' '__').tar
   docker save --platform linux/amd64 -o "$dir/$f" "$ref"

@@ -139,7 +139,7 @@ put_aside() {  # move current paths (relative to /) out of the way, keeping them
   done
 }
 unpack_files() {  # config and keys archives over /, as the backup had them (owners by name)
-  getent passwd tether >/dev/null || useradd --system --home-dir "$TETHER_HOME" --create-home --shell /usr/sbin/nologin tether
+  getent passwd tether >/dev/null || useradd --system --home-dir "$TETHER_HOME" --no-create-home --shell /usr/sbin/nologin tether
   ! getent group docker >/dev/null || usermod -aG docker tether
   install -d -m 0750 -o tether -g tether "$TETHER_HOME"
   tar -xzpf "$b/config.tar.gz" -C / --same-owner

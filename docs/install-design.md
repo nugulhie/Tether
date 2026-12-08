@@ -105,7 +105,7 @@ CONTENT_RETENTION_DAYS=90
 파일은 모두 `infra/installer/`에 있다.
 | 파일 | 하는 일 |
 |---|---|
-| `build-bundle.sh` | 빌드 서버(x86_64, 인터넷)에서 묶음을 만든다. 이미지 11개, OpenShell .deb(SHA-256 고정), 설치 파일, 서명 전 `MANIFEST.json` |
+| `build-bundle.sh` | 빌드 서버(x86_64, 인터넷)에서 묶음을 만든다. 이미지 12개(OpenShell gateway가 쓰는 supervisor·sandbox 포함), OpenShell .deb(SHA-256 고정), 설치 파일, 서명 전 `MANIFEST.json` |
 | `sign-bundle.sh` | 릴리스 키가 있는 곳(관리자 Mac, `~/.tether-release`)에서 직원용 `.pkg`를 묶음의 `clients/`에 넣어 `MANIFEST.json`에 적고(`.pkg`는 macOS에서만 만들 수 있다), `MANIFEST.json`과 tar의 sha256에 서명한다. 키는 빌드 서버로 가지 않는다. `tether-install`은 `.pkg`를 `/opt/tether/<버전>/clients/`에 두고, `tether-admin user`가 그 경로를 알려 준다 |
 | `tether-install` | 3절의 10단계. 다시 실행해도 같은 결과가 나오고, 실패하면 되돌리는 방법을 출력한다 |
 | `tether-upgrade` | 5절. 다른 버전이 설치돼 있으면 `tether-install`은 거부하고 이것만 진행한다: `upgrade_from` 확인, 전체 백업, 설치 단계, 실패 시 되돌리기 명령 출력 |
@@ -137,5 +137,6 @@ CONTENT_RETENTION_DAYS=90
 **남은 것**
 - 이미지·묶음 서명 자동화와 SBOM(A-7)
 - 실제 IdP(Google Workspace, Entra ID)에서 로그인 확인. VM 시험은 시험용 IdP로 한다
-- 인터넷 없는 상태에서의 설치 확인. 시험 VM은 인터넷이 된다. 묶음에 OpenShell 감독 이미지를 넣었지만, gateway가 그 이미지를 새로 받으려 하지 않는지는 아직 막힌 네트워크에서 확인하지 않았다.
+- (2026-12-08 확인) 인터넷 없는 설치: `TETHER_TEST_OFFLINE=1 install-test.sh`는 Docker를 설치한 뒤 VM의 바깥 연결과 DNS를 모두 막고 설치·doctor·e2e(`E2E_OFFLINE=1`, 인터넷이 필요한 2개는 건너뜀)를 돌린다. 이 시험으로 묶음에 OpenShell gateway가 시작할 때 받는 이미지 두 개(`openshell/supervisor`, `openshell/sandbox`) 중 supervisor가 빠져 있던 것을 찾아 rc10에서 넣었다. rc10 통과: 설치·doctor 실패 0, e2e 28개 통과·실패 0, gateway의 이미지 받기 시도 0.
+- 사내 Git 서버 지원. 작업 실행은 GitHub에서 저장소를 받으므로 인터넷 없는 설치에서는 쓸 수 없다.
 - 자체 모델이 있는 설치(`LOCAL_INFERENCE_PORT`)는 VM에 GPU가 없어 확인하지 않았다.

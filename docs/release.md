@@ -33,9 +33,13 @@ bash infra/installer/sign-bundle.sh soldoc@192.168.1.27 /home/soldoc/tether-dist
 bash infra/testvm/install-test.sh ~/tether-dist X.Y.Z <릴리스 키 지문>
 # 회사 계정 로그인(AUTH_MODE=oidc, 시험용 IdP)으로도 한 번
 TETHER_TEST_AUTH=oidc bash infra/testvm/install-test.sh ~/tether-dist X.Y.Z <릴리스 키 지문>
+# 인터넷 없는 서버로도 한 번(Docker 설치 뒤 바깥 연결과 DNS를 막는다)
+TETHER_TEST_OFFLINE=1 bash infra/testvm/install-test.sh ~/tether-dist X.Y.Z <릴리스 키 지문>
 # 업그레이드: 직전 출고 버전 W를 설치·사용 → X.Y.Z로 업그레이드 → 백업·복구 연습 → W로 되돌리기 → 다시 업그레이드
 # (X.Y.Z 묶음은 UPGRADE_FROM=W로 만든다. upgrade_from에 적는 버전마다 한 번씩)
 bash infra/testvm/upgrade-test.sh ~/tether-dist W X.Y.Z <릴리스 키 지문>
+# 새 서버 복구: 설치·사용·백업(키 묶음은 별도 매체) → VM을 지움 → --config-only, 설치, --data-only → 같은 서버인지 확인
+bash infra/testvm/restore-test.sh ~/tether-dist X.Y.Z <릴리스 키 지문>
 ```
 
 ## 4. 버전과 기록

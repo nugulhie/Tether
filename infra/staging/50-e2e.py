@@ -48,6 +48,9 @@ PLATFORM = "host.openshell.internal"   # PLATFORM_LLM_GATEWAY_HOST / PLATFORM_PO
 MODEL = ENV.get("STAGING_MODEL", "qwen3.5:122b")
 # An install without a self-hosted model (e.g. the installer test VM): the checks that need one are skipped, said so.
 NO_LOCAL_MODEL = os.environ.get("E2E_NO_LOCAL_MODEL") == "1"
+# An air-gapped install (installer test with TETHER_TEST_OFFLINE=1): the checks that need the internet (an allowed
+# public host, cloning from GitHub) are skipped, said so.
+OFFLINE = os.environ.get("E2E_OFFLINE") == "1"
 gw = OpenShell()
 failures = []
 FETCH = """import sys, urllib.request
@@ -166,6 +169,9 @@ async def main():
         for url, want, label in [("https://pypi.org/simple/pip/", "reached", "allowed host reachable by an allowed binary (python3.13 -> pypi.org)"),
                                  ("https://example.com/", "blocked", "host outside network.allow blocked (example.com)"),
                                  ("https://api.anthropic.com/v1/models", "blocked", "model provider not reachable directly (api.anthropic.com)")]:
+            if OFFLINE and want == "reached":
+                print(f"     (no internet: '{label}' skipped)")
+                continue
             rc, out, err = await gw.exec(name, [py, "/tmp/fetch.py", url])
             check(label, out.startswith(want), (out + err).strip()[-300:])
         rc, out, err = await sh(name, f"cp {py} /tmp/py && /tmp/py /tmp/fetch.py https://pypi.org/simple/pip/")
@@ -239,6 +245,9 @@ def job_checks():
     try:
         status, _ = api("POST", f"/v1/admin/agent/jobs/{j['id']}/approve", admin, {"reason": "staging e2e"})
         check("job approved by an administrator", status == 200)
+        if OFFLINE:
+            print(f"     (no internet: the job run, which clones {E2E_REPO} from GitHub, skipped)")
+            return
         # As tls-front forwards it: the person's token and the certificate serial header.
         status, run = api("POST", f"/v1/jobs/{j['id']}/run", owner, base=ORCHESTRATOR, headers={"x-tether-client-serial": "e2e"})
         check("job run started through the orchestrator", status == 200 and run.get("status") == "started", run)

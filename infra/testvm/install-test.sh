@@ -25,6 +25,34 @@ step "prerequisites: Docker Engine"
 vm ssh 'sudo bash -s' < infra/testvm/prereq-docker.sh
 vm ssh 'sudo docker version --format "Docker {{.Server.Version}}"'
 
+if [ "${TETHER_TEST_OFFLINE:-0}" = 1 ]; then
+  step "cut the VM off the internet (TETHER_TEST_OFFLINE=1)"
+  # From here on, like an air-gapped server with Docker already installed: the host itself, containers and
+  # sandboxes reach only this VM and Docker's networks. No DNS either. Replies to SSH still flow (established).
+  vm ssh 'sudo nft -f -' <<'NFT'
+table inet tether_test_offline {
+  set inside { type ipv4_addr; flags interval; elements = { 127.0.0.0/8, 10.0.2.15, 172.16.0.0/12 } }
+  chain outbound {
+    type filter hook output priority -10; policy accept;
+    oifname "lo" accept
+    ct state established,related accept
+    ip daddr @inside accept
+    counter drop
+  }
+  chain forwarded {
+    type filter hook forward priority -10; policy accept;
+    ct state established,related accept
+    ip daddr @inside accept
+    counter drop
+  }
+}
+NFT
+  if vm ssh 'curl -sS -m 5 -o /dev/null https://1.1.1.1 2>/dev/null || getent hosts ubuntu.com >/dev/null'; then
+    echo "the VM still reaches the internet"; exit 1
+  fi
+  echo "no internet and no DNS from the VM"
+fi
+
 step "removable media for the policy signing key"
 vm ssh 'sudo truncate -s 64M /var/usb.img && sudo mkfs.ext4 -q -F /var/usb.img && sudo mkdir -p /mnt/usb && sudo mount -o loop /var/usb.img /mnt/usb'
 
@@ -76,5 +104,11 @@ tar -czf - --exclude __pycache__ infra/staging/50-e2e.py services/sandbox-orches
 copy "$DIR/e2e.tgz"
 vm ssh 'rm -rf e2e && mkdir e2e && tar -xzf e2e.tgz -C e2e 2>/dev/null && cd e2e && sudo env HOME=/var/lib/tether \
   XDG_CONFIG_HOME=/var/lib/tether/.config XDG_STATE_HOME=/var/lib/tether/.local/state \
-  TETHER_E2E_ENV=/etc/tether/compose.env E2E_NO_LOCAL_MODEL=1 E2E_OIDC_TEST_IDP='"$IDP"' python3 infra/staging/50-e2e.py'
+  TETHER_E2E_ENV=/etc/tether/compose.env E2E_NO_LOCAL_MODEL=1 E2E_OFFLINE='"${TETHER_TEST_OFFLINE:-0}"' \
+  E2E_OIDC_TEST_IDP='"$IDP"' python3 infra/staging/50-e2e.py'
+if [ "${TETHER_TEST_OFFLINE:-0}" = 1 ]; then
+  # Not a failure by itself (something may retry and then do without), but every attempt is worth a look.
+  vm ssh 'sudo nft list table inet tether_test_offline' | grep -o 'counter packets [0-9]*' \
+    | paste -sd' ' | sed 's/^/blocked outbound (host, containers): /'
+fi
 step "passed"
