@@ -60,6 +60,12 @@ echo "/opt/tether/$new is root-owned and not writable by others"
 step "after the upgrade: tether-doctor and e2e"
 doctor
 e2e
+if vm ssh "grep -q 'prefix: /admin}' /opt/tether/current/envoy-front.yaml"; then
+  step "after the upgrade: web admin console through the front"
+  vm ssh "sudo bash -s ${TETHER_TEST_AUTH:-mtls} http://10.0.2.15:9000" < infra/testvm/console-check.sh > "$DIR/console.log" 2>&1 \
+    || { cat "$DIR/console.log"; echo "console check failed"; exit 1; }
+  tail -1 "$DIR/console.log"
+fi
 
 step "backup and restore drill"
 vm ssh 'sudo tether-backup'

@@ -5,7 +5,7 @@
 # Steps: reset the VM -> prerequisites (Docker Engine from Docker's apt repository, as a customer would) ->
 # a separate small filesystem as the "USB stick" -> check the bundle signature before unpacking -> tether-install ->
 # confirm the firewall from a new SSH session -> tether-doctor -> infra/staging/50-e2e.py (no self-hosted model)
-# -> monitoring-check.sh (metrics through the front, SIEM anchors).
+# -> monitoring-check.sh (metrics through the front, SIEM anchors) -> console-check.sh (web admin console).
 # TETHER_TEST_AUTH=oidc: sign-in with an IdP (AUTH_MODE=oidc) instead of personal certificates. A test IdP
 # (infra/testvm/test-idp.py) runs in the VM as a container on 10.0.2.15:9000, like an IdP outside the server.
 # Exit status: 0 only if the install, the self-check and every e2e check pass.
@@ -110,6 +110,14 @@ vm ssh 'rm -rf e2e && mkdir e2e && tar -xzf e2e.tgz -C e2e 2>/dev/null && cd e2e
 
 step "monitoring and SIEM anchors"
 vm ssh "sudo bash -s $v" < infra/testvm/monitoring-check.sh
+
+# Versions before the console (rc12 and older, installed first by upgrade-test.sh) have no /admin route on the front.
+if vm ssh "grep -q 'prefix: /admin}' /opt/tether/current/envoy-front.yaml"; then
+  step "web admin console through the front"
+  vm ssh "sudo bash -s $AUTH $IDP" < infra/testvm/console-check.sh
+else
+  echo "no web admin console in $v: not checked"
+fi
 if [ "${TETHER_TEST_OFFLINE:-0}" = 1 ]; then
   # Not a failure by itself (something may retry and then do without), but every attempt is worth a look.
   vm ssh 'sudo nft list table inet tether_test_offline' | grep -o 'counter packets [0-9]*' \

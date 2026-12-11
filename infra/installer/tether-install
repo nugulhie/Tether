@@ -460,7 +460,11 @@ fi
 compose run --rm --no-deps policy-api python -c 'from app.db import migrate; migrate()' 2>&1 | grep -v '^INFO' | sed 's/^/   /' || true
 [ "$(psql "select version_num from alembic_version")" = "$(manifest 'm["alembic_head"]')" ] \
   || die "database is not at migration $(manifest 'm["alembic_head"]')" "${ROLLBACK:-restore the backup in $TETHER_HOME/backups}"
-compose up -d --remove-orphans >/dev/null 2>&1 || { compose ps; die "docker compose up failed"; }
+# An upgrade recreates every container: files they mount from the bundle (envoy-front.yaml, profiles/) are bound when
+# a container is created, through the old $OPT/current, and compose does not recreate a service whose settings read
+# the same (the same image, the same ./ paths), so it would keep the previous version's files.
+recreate=""; [ -z "$installed" ] || [ "$installed" = "$VERSION" ] || recreate=--force-recreate
+compose up -d --remove-orphans $recreate >/dev/null 2>&1 || { compose ps; die "docker compose up failed"; }
 for u in http://127.0.0.1:8080 http://127.0.0.1:8081 http://127.0.0.1:8082 http://172.30.0.1:8083; do
   for _ in $(seq 60); do curl -fsS "$u/health" >/dev/null 2>&1 && break; sleep 2; done
   curl -fsS "$u/health" >/dev/null 2>&1 || die "no health from $u (docker compose -p tether logs)"
