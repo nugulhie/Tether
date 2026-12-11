@@ -12,6 +12,7 @@
 #   tether-admin audit verify                export, then check it here against the chain heads in this server's backups
 #   tether-admin metrics                     folder for the company's Prometheus server -> /etc/tether/monitoring/
 #                                            (scrape job, token, server CA; svc-monitoring certificate when one is required)
+#   tether-admin usage [YYYY-MM-DD]          model requests and tokens per person for a day (default today, USAGE_TIMEZONE)
 #   tether-admin compose <args...>           docker compose for the installed control plane (ps, logs, ...)
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
@@ -76,7 +77,7 @@ PY
         f=$(mktemp -p /run tether-audit.XXXXXX); trap 'rm -f "$f"' EXIT
         docker exec tether-policy-api-1 python -m app.audit_chain --export > "$f" 2>/dev/null
         python3 "$OPT/tether-audit-verify" "$f" --backups /var/lib/tether/backups ;;
-      *) sed -n 2,15p "$0"; exit 2 ;;
+      *) sed -n 2,16p "$0"; exit 2 ;;
     esac ;;
   metrics)
     # Prometheus scrapes https://<server>/v1/metrics with METRICS_TOKEN (docs/operations.md, 8). Hand the folder
@@ -110,8 +111,10 @@ EOF
     [ ! -f "$OPT/tether-alerts.yml" ] || install -m 644 "$OPT/tether-alerts.yml" "$d/"
     echo "$d: give it privately to whoever runs Prometheus (it holds the scrape token$([ -z "$tls_client" ] || echo " and a client key"))"
     echo "  check from this server: curl -s --cacert $d/service-ca.crt$([ -z "$tls_client" ] || echo " --cert $d/client.crt --key $d/client.key") -H \"Authorization: Bearer \$(cat $d/metrics.token)\" https://$(setting TETHER_ADDRESS)/v1/metrics | head" ;;
+  usage)
+    docker exec tether-policy-api-1 python -m app.usage ${2:+"$2"} ;;
   compose)
     shift; compose "$@" ;;
   *)
-    sed -n 2,15p "$0"; exit 2 ;;
+    sed -n 2,16p "$0"; exit 2 ;;
 esac

@@ -47,6 +47,15 @@ OPENAI_API_KEY_FILE=
 
 CONTENT_RETENTION_DAYS=90
 
+# Usage limits. The policy sets each person's daily limits (llm.daily_limits) and requests in progress
+# (llm.max_concurrent_requests); a day ends at midnight in USAGE_TIMEZONE (e.g. Asia/Seoul).
+USAGE_TIMEZONE=UTC
+# Self-hosted model queue: requests on the GPU at once (0 = no limit), how many may wait, seconds each may wait.
+# A request that finds the queue full, or waits too long, gets 429 and the agent tries again.
+LOCAL_MAX_CONCURRENT=8
+LOCAL_QUEUE_MAX=64
+LOCAL_QUEUE_TIMEOUT_SECONDS=120
+
 # Step 6: where the policy signing private key is written. It must leave this server (USB stick, the
 # administrator's machine): installation does not finish without it, and no copy stays here.
 POLICY_SIGNING_KEY_EXPORT=

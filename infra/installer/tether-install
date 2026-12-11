@@ -32,7 +32,7 @@ CONF=${1:?usage: tether-install /etc/tether/tether.conf}
 KEYS="RELEASE_KEY_SHA256 TETHER_ADDRESS TETHER_HOSTNAME AUTH_MODE TETHER_ADMIN_USERS SINGLE_ADMIN_APPROVAL GITHUB_ORG
       LOCAL_INFERENCE_PORT ANTHROPIC_API_KEY_FILE OPENAI_API_KEY_FILE CONTENT_RETENTION_DAYS POLICY_SIGNING_KEY_EXPORT FIREWALL
       ADMIN_NETWORKS OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET OIDC_SCOPE OIDC_HOSTED_DOMAINS OIDC_GROUPS_CLAIM ADMIN_GROUPS
-      DEVICE_CERTIFICATES OIDC_ALLOW_HTTP"
+      DEVICE_CERTIFICATES OIDC_ALLOW_HTTP USAGE_TIMEZONE LOCAL_MAX_CONCURRENT LOCAL_QUEUE_MAX LOCAL_QUEUE_TIMEOUT_SECONDS"
 for k in $KEYS; do printf -v "$k" ''; done
 [ -r "$CONF" ] || { echo "cannot read $CONF (start from install/tether.conf.example)" >&2; exit 1; }
 while IFS= read -r line || [ -n "$line" ]; do
@@ -44,6 +44,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   printf -v "$k" '%s' "$v"
 done < "$CONF"
 : "${AUTH_MODE:=mtls}" "${SINGLE_ADMIN_APPROVAL:=0}" "${CONTENT_RETENTION_DAYS:=90}" "${FIREWALL:=on}" "${OIDC_ALLOW_HTTP:=0}"
+: "${USAGE_TIMEZONE:=UTC}" "${LOCAL_MAX_CONCURRENT:=8}" "${LOCAL_QUEUE_MAX:=64}" "${LOCAL_QUEUE_TIMEOUT_SECONDS:=120}"
 bad_conf() { echo "$CONF: $*" >&2; exit 1; }
 [[ $TETHER_ADDRESS =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || bad_conf "TETHER_ADDRESS must be this server's IPv4 address"
 [ -z "$TETHER_HOSTNAME" ] || [[ $TETHER_HOSTNAME =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || bad_conf "TETHER_HOSTNAME is not a DNS name"
@@ -82,6 +83,11 @@ esac
 [ -z "$LOCAL_INFERENCE_PORT" ] || [[ $LOCAL_INFERENCE_PORT =~ ^[0-9]{2,5}$ ]] || bad_conf "LOCAL_INFERENCE_PORT must be a port number"
 [[ $SINGLE_ADMIN_APPROVAL =~ ^[01]$ ]] || bad_conf "SINGLE_ADMIN_APPROVAL is 0 or 1"
 [[ $CONTENT_RETENTION_DAYS =~ ^[0-9]+$ ]] || bad_conf "CONTENT_RETENTION_DAYS must be a number of days"
+[[ $USAGE_TIMEZONE =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] && [ -f "/usr/share/zoneinfo/$USAGE_TIMEZONE" ] \
+  || bad_conf "USAGE_TIMEZONE must be a time zone name such as Asia/Seoul or UTC"
+for k in LOCAL_MAX_CONCURRENT LOCAL_QUEUE_MAX LOCAL_QUEUE_TIMEOUT_SECONDS; do
+  [[ ${!k} =~ ^[0-9]{1,5}$ ]] || bad_conf "$k must be a whole number"
+done
 [[ $FIREWALL =~ ^(on|off)$ ]] || bad_conf "FIREWALL is on or off"
 [ -z "$ADMIN_NETWORKS" ] || python3 -c 'import ipaddress,sys; [ipaddress.ip_network(n.strip()) for n in sys.argv[1].split(",")]' "$ADMIN_NETWORKS" 2>/dev/null \
   || bad_conf "ADMIN_NETWORKS: comma-separated IPv4 networks, e.g. 10.0.0.0/24,10.1.0.0/24"
@@ -258,6 +264,10 @@ LOCAL_UPSTREAM=""; [ -z "$LOCAL_INFERENCE_PORT" ] || LOCAL_UPSTREAM=https://gpu-
   echo "SINGLE_ADMIN_APPROVAL=$SINGLE_ADMIN_APPROVAL"
   echo "GITHUB_ORG=$GITHUB_ORG"
   echo "CONTENT_RETENTION_DAYS=$CONTENT_RETENTION_DAYS"
+  echo "USAGE_TIMEZONE=$USAGE_TIMEZONE"
+  echo "LOCAL_MAX_CONCURRENT=$LOCAL_MAX_CONCURRENT"
+  echo "LOCAL_QUEUE_MAX=$LOCAL_QUEUE_MAX"
+  echo "LOCAL_QUEUE_TIMEOUT_SECONDS=$LOCAL_QUEUE_TIMEOUT_SECONDS"
   echo "TETHER_UID=$(id -u tether)"
   echo "TETHER_GID=$(id -g tether)"
   echo "LOCAL_UPSTREAM=$LOCAL_UPSTREAM"

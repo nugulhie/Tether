@@ -19,7 +19,14 @@
   before they are sent, responses as they stream (a violation ends the stream). A guardrail
   error refuses the request. Only an administrator's time-limited bypass, returned with the
   session by the Policy API, skips the guardrails; nothing else is ever skipped.
+- Usage limits (ADR 0002, B2): each model request is first counted against the person's daily
+  limits by the Policy API (llm.daily_limits; refused when one is reached, and when the count
+  cannot be made), a person has at most llm.max_concurrent_requests in progress, and requests to
+  the self-hosted models wait in one FIFO queue for LOCAL_MAX_CONCURRENT slots (LOCAL_QUEUE_MAX
+  waiting, LOCAL_QUEUE_TIMEOUT_SECONDS each). In-progress counts live in this process: run one
+  gateway process (one uvicorn worker), as the installer does.
 """
+import asyncio
 import fnmatch
 import hashlib
 import ipaddress
@@ -28,6 +35,8 @@ import os
 import ssl
 import time
 import uuid
+import weakref
+from collections import deque
 from datetime import datetime, timezone
 
 import httpx
@@ -58,6 +67,7 @@ upstream_transport = None
 policy_transport = None
 _sessions: dict[str, tuple[float, dict]] = {}
 _rate: dict[str, list[float]] = {}
+_inflight: dict[str, int] = {}  # user_id -> model requests in progress
 
 
 def env(name, default=""):
@@ -123,6 +133,127 @@ def rate_limit(s: dict):
         raise HTTPException(429, "session request rate limit reached", headers={"retry-after": "10"})
     window.append(now)
     _rate[s["session_id"]] = window
+
+
+class LimitRefused(Exception):
+    """A usage limit refused the request: 429 to the client and an llm.denied event naming the limit."""
+
+    def __init__(self, limit: str, message: str, retry_after: int):
+        super().__init__(message)
+        self.limit, self.retry_after = limit, retry_after
+
+
+def int_env(name: str, default: int) -> int:
+    try:
+        return int(env(name, str(default)))
+    except ValueError:
+        return default
+
+
+class GpuQueue:
+    """FIFO admission to the self-hosted inference servers: LOCAL_MAX_CONCURRENT requests at once (0: no
+    limit), up to LOCAL_QUEUE_MAX waiting, each for at most LOCAL_QUEUE_TIMEOUT_SECONDS."""
+
+    def __init__(self):
+        self.active, self.waiters = 0, deque()
+
+    async def acquire(self) -> bool:
+        """True when a slot was taken (release it later); False when there is no limit."""
+        slots = int_env("LOCAL_MAX_CONCURRENT", 0)
+        if slots <= 0:
+            return False
+        if self.active < slots and not self.waiters:
+            self.active += 1
+            return True
+        if len(self.waiters) >= int_env("LOCAL_QUEUE_MAX", 64):
+            raise LimitRefused("gpu_queue", "the self-hosted model queue is full; try again shortly", 10)
+        fut = asyncio.get_running_loop().create_future()
+        self.waiters.append(fut)
+        try:
+            await asyncio.wait_for(fut, int_env("LOCAL_QUEUE_TIMEOUT_SECONDS", 120))
+            return True
+        except asyncio.TimeoutError:
+            if fut.done() and not fut.cancelled():
+                return True  # the slot arrived as the wait ended: keep it
+            self._forget(fut)
+            raise LimitRefused("gpu_queue", "waited too long for the self-hosted model; try again shortly", 10)
+        except asyncio.CancelledError:  # the client went away while waiting
+            if fut.done() and not fut.cancelled():
+                self.release()
+            else:
+                self._forget(fut)
+            raise
+
+    def _forget(self, fut):
+        try:
+            self.waiters.remove(fut)
+        except ValueError:
+            pass
+
+    def release(self):
+        # Hand the slot straight to the next waiter (active stays the same), or free it.
+        while self.waiters:
+            fut = self.waiters.popleft()
+            if not fut.done():
+                fut.set_result(True)
+                return
+        self.active = max(0, self.active - 1)
+
+    @property
+    def waiting(self) -> int:
+        return sum(1 for f in self.waiters if not f.done())
+
+
+gpu_queue = GpuQueue()
+
+
+class Held:
+    """What one request holds (a person's in-progress count, a GPU slot); released exactly once."""
+
+    def __init__(self):
+        self.user, self.gpu = None, False
+
+    def hold_user(self, s: dict):
+        limit = (s.get("llm") or {}).get("max_concurrent_requests")
+        user = s["user_id"]
+        if isinstance(limit, int) and _inflight.get(user, 0) >= limit:
+            raise LimitRefused("concurrent", f"{limit} model requests already in progress for this person", 5)
+        _inflight[user] = _inflight.get(user, 0) + 1
+        self.user = user
+
+    def release(self):
+        if self.gpu:
+            self.gpu = False
+            gpu_queue.release()
+        if self.user is not None:
+            n = _inflight.get(self.user, 1) - 1
+            if n > 0:
+                _inflight[self.user] = n
+            else:
+                _inflight.pop(self.user, None)
+            self.user = None
+
+
+async def reserve_usage(s: dict, provider: str):
+    """Count the request against the person's daily limits (Policy API). Fail-closed: no count, no request."""
+    try:
+        async with httpx.AsyncClient(timeout=5, transport=policy_transport) as c:
+            r = await c.post(f"{env('POLICY_API', 'http://localhost:8080')}/v1/llm/usage/reserve",
+                             json={"session_id": s["session_id"], "user_id": s["user_id"], "provider": provider},
+                             headers={"Authorization": f"Bearer {env('LLM_GATEWAY_TOKEN')}"})
+    except httpx.HTTPError:
+        raise HTTPException(503, "usage limits cannot be checked; request refused")
+    if r.status_code == 429:
+        try:
+            detail = r.json().get("detail") or {}
+        except ValueError:
+            detail = {}
+        raise LimitRefused(str(detail.get("limit") or "daily"), str(detail.get("message") or "daily limit reached"),
+                           int(r.headers.get("retry-after") or 3600))
+    if r.status_code in (401, 403, 404):
+        raise HTTPException(r.status_code, "session rejected")
+    if r.status_code != 200:
+        raise HTTPException(503, "usage limits cannot be checked; request refused")
 
 
 def requested_model(body: bytes):
@@ -251,11 +382,12 @@ async def report(s: dict, event_type: str, message: str, data: dict, success: bo
 
 
 async def audit(s: dict, provider: str, path: str, model, status: int, usage: dict, started: float, streaming: bool,
-                request_id: str | None = None, content_stored: bool | None = None, guardrail: dict | None = None):
+                request_id: str | None = None, content_stored: bool | None = None, guardrail: dict | None = None,
+                queue_ms: int | None = None):
     await report(s, "llm.request", f"{provider} {path} {status}", success=status < 400,
                  data={"provider": provider, "path": path, "model": model, "status": status, "stream": streaming,
                        "usage": usage, "duration_ms": int((time.monotonic() - started) * 1000), "repo": s.get("repo"),
-                       "request_id": request_id, "content_stored": content_stored, "guardrail": guardrail})
+                       "request_id": request_id, "content_stored": content_stored, "guardrail": guardrail, "queue_ms": queue_ms})
 
 
 async def post_event(body: dict):
@@ -265,6 +397,10 @@ async def post_event(body: dict):
                          headers={"Authorization": f"Bearer {env('LLM_GATEWAY_TOKEN')}"})
     except httpx.HTTPError:
         pass  # the gateway's own access log still has the request
+
+
+def limit_response(provider: str, e: LimitRefused) -> JSONResponse:
+    return JSONResponse(error_body(provider, "rate_limit_error", str(e)), status_code=429, headers={"retry-after": str(e.retry_after)})
 
 
 def error_body(provider: str, kind: str, message: str) -> dict:
@@ -306,6 +442,21 @@ async def proxy(provider: str, path: str, request: Request):
     path = "/" + path
     if not p or (request.method, path) not in p["routes"]:
         raise HTTPException(404, "not a gateway route")
+    held = Held()
+    try:
+        response = await relay_request(provider, p, path, request, held)
+    except BaseException:
+        held.release()
+        raise
+    if isinstance(response, StreamingResponse):
+        # Released when the stream ends (relay, done); this is the backstop if neither runs.
+        weakref.finalize(response, held.release)
+    else:
+        held.release()
+    return response
+
+
+async def relay_request(provider: str, p: dict, path: str, request: Request, held: Held):
     check_source(request)
     s = await resolve_session(session_token(request))
     rate_limit(s)
@@ -322,6 +473,15 @@ async def proxy(provider: str, path: str, request: Request):
             # A model outside the policy is a signal worth keeping (probing, misconfigured agent).
             await report(s, "llm.denied", e.detail, {"provider": provider, "path": path, "model": requested_model(body)}, success=False)
         raise
+    # Model calls count toward usage limits; token counting and model lists do not.
+    metered = request.method == "POST" and not path.endswith("/count_tokens")
+    if metered:
+        try:
+            held.hold_user(s)
+            await reserve_usage(s, provider)
+        except LimitRefused as e:
+            await report(s, "llm.denied", str(e), {"provider": provider, "path": path, "model": model, "limit": e.limit}, success=False)
+            return limit_response(provider, e)
     request_id = uuid.uuid4().hex
     bypass = active_bypass(s, model)
     guards = None if bypass else s.get("guardrails")
@@ -342,6 +502,15 @@ async def proxy(provider: str, path: str, request: Request):
             await report(s, "guardrail.error", f"input guardrail failed: {type(e).__name__}",
                          {"direction": "input", "error": type(e).__name__, "provider": provider, "request_id": request_id}, success=False)
             return JSONResponse(error_body(provider, "api_error", "guardrail unavailable; request refused"), status_code=503)
+    queued = time.monotonic()
+    if metered and provider == "local":
+        try:
+            held.gpu = await gpu_queue.acquire()
+        except LimitRefused as e:
+            await report(s, "llm.denied", str(e), {"provider": provider, "path": path, "model": model, "limit": e.limit,
+                                                   "request_id": request_id, "queue_ms": int((time.monotonic() - queued) * 1000)}, success=False)
+            return limit_response(provider, e)
+    queue_ms = int((time.monotonic() - queued) * 1000)
     started = time.monotonic()
     client = upstream_client(provider)
     upstream = env(*p["upstream"]).rstrip("/")
@@ -375,6 +544,13 @@ async def proxy(provider: str, path: str, request: Request):
         return "guardrail unavailable; response stopped"
 
     async def relay():
+        try:
+            async for out in scan():
+                yield out
+        finally:
+            held.release()
+
+    async def scan():
         # Only guardrail calls are guarded here: an upstream stream error is not a guardrail failure.
         chunks = r.aiter_raw()
         while True:
@@ -396,12 +572,13 @@ async def proxy(provider: str, path: str, request: Request):
                 return
 
     async def done():
+        held.release()
         await r.aclose()
         await client.aclose()
         if request.method == "POST":
             # The response is already with the client; a failed store is flagged for the SIEM.
             stored = await store_content(s, request_id, "response", bytes(captured[:limit]), truncated=len(captured) > limit)
-            await audit(s, provider, path, model, r.status_code, meter.finish(), started, streaming, request_id, stored, guard_info)
+            await audit(s, provider, path, model, r.status_code, meter.finish(), started, streaming, request_id, stored, guard_info, queue_ms)
 
     if request.method == "GET" and path == "/v1/models" and r.status_code == 200:
         # Only list what the session may use.

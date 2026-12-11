@@ -138,20 +138,57 @@ sudo tether-admin metrics       # /etc/tether/monitoring/: 수집 설정(prometh
 ```
 - 이 폴더를 회사 Prometheus 서버의 `/etc/tether/` 같은 곳에 복사하고 `prometheus-job.yml`을 `scrape_configs:`에, `tether-alerts.yml`을 `rule_files:`에 넣습니다. 토큰이 들어 있으니 사람에게 넘길 때처럼 비공개로 전달합니다.
 - 사람 인증서가 필요한 설치(`AUTH_MODE=mtls` 또는 `DEVICE_CERTIFICATES=on`)에서는 접속에 인증서가 필요하므로 `svc-monitoring` 인증서도 넣어 줍니다. `svc-`로 시작하는 인증서는 사람처럼 로그인할 수 없습니다.
-- 지표: 감사 이벤트 수(종류·성공 여부), 모델 요청 수(공급자·상태)·토큰·응답 시간, 가드레일 차단(방향·규칙), 응답 저장 실패, 활성 세션, 작업 상태, 열린 긴급 해제·보존 명령, 감사 체인 검증 결과, 그리고 `tether-doctor`의 모든 점검 결과(`tether_host_*`: 인증서 남은 날, 마지막 백업·복구 연습 뒤 지난 날, 방화벽, 컨테이너 상태 등).
+- 지표: 감사 이벤트 수(종류·성공 여부), 모델 요청 수(공급자·상태)·토큰·응답 시간, 사용량 한도 거부(`tether_llm_limit_refusals_total`, 한도 종류별, 9절), 가드레일 차단(방향·규칙), 응답 저장 실패, 활성 세션, 작업 상태, 열린 긴급 해제·보존 명령, 감사 체인 검증 결과, 그리고 `tether-doctor`의 모든 점검 결과(`tether_host_*`: 인증서 남은 날, 마지막 백업·복구 연습 뒤 지난 날, 방화벽, 컨테이너 상태 등).
   - 서버 점검은 `tether-metrics.timer`가 5분마다 `tether-doctor --prometheus`로 만들고, Policy API가 함께 냅니다.
   - 횟수 지표는 Policy API가 다시 시작하면 0부터 셉니다. `rate()`, `increase()`로 보면 됩니다.
-- 알림 규칙(`tether-alerts.yml`, 13개): Tether에 접속 불가, 서버 점검 실패·경고·결과 끊김, 인증서 만료 14일 전, 감사 체인 불일치·검증 끊김, 응답 저장 실패, 긴급 해제 열림, 가드레일 오류·차단 급증, 정책 밖 모델 요청 급증, 모델 오류율 20% 초과. 규칙은 출고 때마다 promtool 단위 시험을 통과합니다(`make alerts-test`).
+- 알림 규칙(`tether-alerts.yml`, 14개): Tether에 접속 불가, 서버 점검 실패·경고·결과 끊김, 인증서 만료 14일 전, 감사 체인 불일치·검증 끊김, 응답 저장 실패, 긴급 해제 열림, 가드레일 오류·차단 급증, 정책 밖 모델 요청 급증(사용량 한도 거부는 빼고 셈), 자체 모델 대기열 포화, 모델 오류율 20% 초과. 규칙은 출고 때마다 promtool 단위 시험을 통과합니다(`make alerts-test`).
   - 의도한 설정 때문에 나는 경고(예: `FIREWALL=off`)는 Alertmanager에서 묵음 처리합니다.
 
 **SIEM 연동.** 감사 이벤트는 OCSF 1.3 형식입니다. 두 가지 방법 중 하나로 가져갑니다.
 - **조회(권장):** `GET https://<서버 주소>/v1/audit/events?after_id=<마지막 id>&limit=5000`, `Authorization: Bearer <SIEM_TOKEN>`. 오래된 것부터 주고 `next_after_id`로 이어 받습니다. 이벤트마다 `tether_chain`(해시 체인의 `prev_hash`, `hash`)이 붙어 있어 SIEM에 쌓인 것이 그대로 감사 기록 검증의 기준점이 됩니다(7절). `SIEM_TOKEN`은 `/etc/tether/secrets/secrets.env`에 있습니다. 사람 인증서가 필요한 설치에서는 위의 `svc-` 인증서를 하나 더 발급해 씁니다(`sudo tether-admin user svc-siem`).
 - **로그 수집:** Policy API는 모든 이벤트를 표준 출력에 JSON 한 줄씩 씁니다(`sudo tether-admin compose logs policy-api`). Docker 로그를 수집하는 에이전트(Fluent Bit, Vector 등)로 가져갑니다. 이 경로의 이벤트에는 해시가 없고, 대신 한 시간마다(`AUDIT_ANCHOR_INTERVAL`) 체인 머리 줄이 나옵니다:
   `{"time":<밀리초>,"tether_audit_anchor":{"head_id":…,"head_hash":"…","events":…,"ok":true}}`. `ok`가 `false`이면 체인이 깨진 것이므로 SIEM에서 바로 경보로 잡습니다.
-- SIEM에서 볼 만한 것: `guardrail.block`·`guardrail.error`(누가, 어떤 규칙), `guardrail.bypass.start`(긴급 해제), `llm.denied`(정책 밖 모델), `session.revoke`(긴급 차단), `audit.content.read`(저장된 대화를 누가 읽었는지), `agent.job.approve`(자기 승인은 `self_approved`).
+- SIEM에서 볼 만한 것: `guardrail.block`·`guardrail.error`(누가, 어떤 규칙), `guardrail.bypass.start`(긴급 해제), `llm.denied`(정책 밖 모델, 그리고 `data.limit`이 있으면 사용량 한도), `session.revoke`(긴급 차단), `audit.content.read`(저장된 대화를 누가 읽었는지), `agent.job.approve`(자기 승인은 `self_approved`).
+
+## 9. 사용량 한도와 GPU 대기열
+한도는 사람 단위입니다. 같은 사람이 세션을 여러 개 열어도 합쳐서 셉니다.
+
+**정책(`llm`):**
+```yaml
+llm:
+  max_concurrent_requests: 8        # 한 사람이 동시에 진행할 수 있는 모델 요청
+  daily_limits:                     # 하루(USAGE_TIMEZONE 자정 기준) 한도. 빼면 제한 없음
+    requests: 5000                  # 모든 공급자 합계
+    tokens: 50000000
+    anthropic: {tokens: 20000000}   # 공급자 하나만(requests, tokens)
+```
+- 요청 수는 게이트웨이가 모델에 보내기 전에 Policy API에서 하나씩 예약합니다. 한도에 닿으면 바로 `429`를 돌려주고, `retry-after`는 그날 자정까지 남은 초입니다. 예약을 할 수 없으면(Policy API 장애) 요청을 거부합니다.
+- 토큰은 응답이 끝난 뒤 `llm.request` 감사 이벤트에서 더합니다. 그래서 이미 진행 중인 요청만큼은 한도를 넘을 수 있고, 그다음 요청부터 거부됩니다.
+- 토큰은 공급자가 알려 준 종류를 모두 더합니다(입력, 출력, 캐시 쓰기·읽기). 다만 `total_tokens`는 다른 값을 합친 것이라 빼고 셉니다.
+- 토큰 세기(`count_tokens`)와 모델 목록 조회는 세지 않습니다.
+- 한도와 상관없이 모든 사람의 사용량을 첫날부터 셉니다. 기본 정책에는 일일 한도가 주석으로만 들어 있으니, 몇 주 동안 실제 사용량을 본 뒤에 정하세요.
+
+**자체 모델 대기열(`tether.conf`):**
+- `LOCAL_MAX_CONCURRENT`(기본 8, 0이면 제한 없음): 자체 모델에 동시에 보내는 요청 수입니다.
+- 나머지 요청은 들어온 순서대로 최대 `LOCAL_QUEUE_MAX`(64)개까지 기다립니다. 한 요청이 기다리는 시간은 최대 `LOCAL_QUEUE_TIMEOUT_SECONDS`(120초)입니다.
+- 대기열이 가득 찼거나 기다리다 시간이 넘으면 `429`(`retry-after: 10`)를 돌려줍니다. Claude Code와 Codex는 이 응답을 받으면 알아서 다시 시도합니다.
+- 기다린 시간은 `llm.request` 이벤트의 `queue_ms`에 남습니다.
+- 대기열과 진행 중 요청 수는 게이트웨이 프로세스 메모리에 있으므로 게이트웨이는 하나만 띄웁니다(설치 기본값).
+
+**보기:**
+```bash
+sudo tether-admin usage               # 오늘, 사람별 요청·토큰(공급자별), 토큰 많은 순
+sudo tether-admin usage 2026-12-10    # 지난 날
+```
+- 관리자 API는 `GET /v1/admin/llm/usage?day=YYYY-MM-DD&user_id=...`이고, 본인 사용량은 `GET /v1/llm/usage`입니다.
+- 거부는 모두 `llm.denied` 이벤트로 남습니다. `data.limit`에 거부 이유가 들어갑니다:
+  - 일일 한도: `requests`, `tokens`, `<공급자>.requests`, `<공급자>.tokens`
+  - 동시 실행 수: `concurrent`
+  - 자체 모델 대기열: `gpu_queue`
+- 같은 값이 지표 `tether_llm_limit_refusals_total{limit=...}`로도 나옵니다. 자체 모델 대기열 거부가 15분에 10건을 넘으면 알림 `TetherGpuQueueRefusing`이 울립니다.
 
 ## 아직 없는 것
-- 마이그레이션이 있는 업그레이드의 실제 시험: 지금 출고된 버전들은 마이그레이션 번호가 같다(0013). 다음에 마이그레이션이 추가되는 버전에서 같은 시험으로 확인한다.
+- 마이그레이션이 있는 업그레이드의 실제 시험: rc11까지 출고된 버전들은 마이그레이션 번호가 같다(0013). 다음 버전에 0014(사람별 일일 사용량)가 들어가므로 rc11 → 다음 버전 업그레이드 시험(`upgrade-test.sh`)으로 확인한다.
 - 주소가 바뀐 새 서버로의 복구 시험(`restore-test.sh`는 같은 주소로 복구한다. 주소가 바뀌면 서버 인증서를 새로 발급한다)
 - 서버 밖 백업 복사 자동화(지정한 NFS·S3로 내보내기), 백업 파일 자체의 암호화(키 묶음을 관리자 공개키로 암호화)
 - 정책 서명 키 분실 시 교체 절차(새 키 쌍으로 다시 서명, 공개키 교체)

@@ -28,6 +28,7 @@ HELP = {
     "tether_llm_requests_total": ("counter", "Model requests through the LLM gateway, by provider and HTTP status class"),
     "tether_llm_tokens_total": ("counter", "Model tokens reported by the provider, by kind"),
     "tether_llm_content_store_failures_total": ("counter", "Responses whose content could not be stored for audit"),
+    "tether_llm_limit_refusals_total": ("counter", "Model requests refused by a usage limit: daily limits, concurrent requests per person, the GPU queue"),
     "tether_guardrail_blocks_total": ("counter", "Requests or responses blocked by a guardrail rule"),
 }
 
@@ -49,8 +50,9 @@ def observe(event_type: str, event: dict):
     if event_type == "llm.request":
         provider, status = data.get("provider"), data.get("status")
         _inc("tether_llm_requests_total", provider=provider, status=f"{status // 100}xx" if isinstance(status, int) else None)
-        for kind, n in (data.get("usage") or {}).items():
-            if kind in TOKEN_KINDS and isinstance(n, int) and n > 0:
+        usage = data.get("usage")
+        for kind, n in (usage.items() if isinstance(usage, dict) else ()):
+            if kind in TOKEN_KINDS and isinstance(n, int) and not isinstance(n, bool) and n > 0:
                 _inc("tether_llm_tokens_total", n, provider=provider, kind=kind)
         if data.get("content_stored") is False:
             _inc("tether_llm_content_store_failures_total", provider=provider)
@@ -63,8 +65,11 @@ def observe(event_type: str, event: dict):
                         h[i] += 1
                 h[-2] += 1
                 h[-1] += ms / 1000
+    elif event_type == "llm.denied" and data.get("limit"):
+        _inc("tether_llm_limit_refusals_total", limit=data.get("limit"))
     elif event_type == "guardrail.block":
-        for rule in data.get("rules") or ["unknown"]:
+        rules = data.get("rules")
+        for rule in rules if isinstance(rules, list) and rules else ["unknown"]:
             _inc("tether_guardrail_blocks_total", direction=data.get("direction"), rule=rule)
 
 

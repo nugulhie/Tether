@@ -138,7 +138,7 @@ def _validate_grants(p):
     if org is not None and not (isinstance(org, str) and re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})", org)):
         raise PolicyError(f"github.org must be a GitHub organization login: {org!r}")
     llm = p.get("llm") or {}
-    unknown = set(llm) - {*LLM_PROVIDERS, "max_requests_per_minute"}
+    unknown = set(llm) - {*LLM_PROVIDERS, "max_requests_per_minute", "max_concurrent_requests", "daily_limits"}
     if unknown:
         raise PolicyError(f"unknown llm keys: {sorted(unknown)}")
     for provider in LLM_PROVIDERS:
@@ -148,7 +148,41 @@ def _validate_grants(p):
     rpm = llm.get("max_requests_per_minute")
     if rpm is not None and (not isinstance(rpm, int) or rpm < 1):
         raise PolicyError("llm.max_requests_per_minute must be a positive integer")
+    concurrent = llm.get("max_concurrent_requests")
+    if concurrent is not None and not _positive_int(concurrent):
+        raise PolicyError("llm.max_concurrent_requests must be a positive integer")
+    _validate_daily_limits(llm.get("daily_limits"))
     _validate_guardrails(p.get("guardrails"))
+
+
+def _positive_int(v):
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 1
+
+
+DAILY_LIMIT_KINDS = ("requests", "tokens")
+
+
+def _validate_daily_limits(d):
+    """llm.daily_limits: per person per day, for all providers (requests, tokens) and per provider
+    ({provider}: {requests, tokens}). Counted by the Policy API (app/usage.py), enforced by the LLM gateway."""
+    if d is None:
+        return
+    if not isinstance(d, dict) or not d:
+        raise PolicyError("llm.daily_limits must be a non-empty mapping")
+    unknown = set(d) - {*DAILY_LIMIT_KINDS, *LLM_PROVIDERS}
+    if unknown:
+        raise PolicyError(f"unknown llm.daily_limits keys: {sorted(unknown)}")
+    scopes = [("llm.daily_limits", {k: v for k, v in d.items() if k in DAILY_LIMIT_KINDS})]
+    for provider in LLM_PROVIDERS:
+        if provider in d:
+            one = d[provider]
+            if not isinstance(one, dict) or not one or set(one) - set(DAILY_LIMIT_KINDS):
+                raise PolicyError(f"llm.daily_limits.{provider} must be a mapping of requests and/or tokens")
+            scopes.append((f"llm.daily_limits.{provider}", one))
+    for name, scope in scopes:
+        for kind, v in scope.items():
+            if not _positive_int(v):
+                raise PolicyError(f"{name}.{kind} must be a positive integer")
 
 
 GUARDRAIL_DIRECTIONS = ("input", "output")

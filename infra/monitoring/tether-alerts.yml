@@ -91,11 +91,24 @@ groups:
           description: "Secrets or personal data repeatedly sent to or returned by models; see guardrail.block events (who, which rule)"
 
       - alert: TetherModelAccessDeniedHigh
-        expr: increase(tether_audit_events_total{event_type="llm.denied"}[1h]) > 20
+        # Usage-limit refusals are llm.denied too; they are normal use and counted apart (TetherGpuQueueRefusing).
+        expr: |
+          sum by (job, instance) (increase(tether_audit_events_total{event_type="llm.denied"}[1h]))
+            - (sum by (job, instance) (increase(tether_llm_limit_refusals_total[1h]))
+               or sum by (job, instance) (increase(tether_audit_events_total{event_type="llm.denied"}[1h])) * 0)
+            > 20
         labels: {severity: warning}
         annotations:
           summary: "Tether refused {{ $value | humanize }} model requests in an hour"
           description: "Models outside the policy or unconfigured providers: a misconfigured agent or probing; see llm.denied events"
+
+      - alert: TetherGpuQueueRefusing
+        expr: sum by (job, instance) (increase(tether_llm_limit_refusals_total{limit="gpu_queue"}[15m])) > 10
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "The self-hosted model queue refused {{ $value | humanize }} requests in 15 minutes"
+          description: "The GPU is saturated: requests found the queue full or waited past LOCAL_QUEUE_TIMEOUT_SECONDS. Raise LOCAL_MAX_CONCURRENT if the engine has room, or add capacity; sudo tether-admin usage shows who uses it"
 
       - alert: TetherModelErrorsHigh
         expr: |

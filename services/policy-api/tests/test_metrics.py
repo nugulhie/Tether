@@ -89,6 +89,27 @@ def test_guardrail_blocks_by_rule_and_odd_labels_are_not_passed_through():
     assert "evil" not in t
 
 
+def test_limit_refusals_by_limit():
+    gateway_event("llm.denied", success=False, provider="anthropic", limit="tokens")
+    gateway_event("llm.denied", success=False, provider="local", limit="gpu_queue")
+    gateway_event("llm.denied", success=False, provider="anthropic", model="gpt-x")  # a model outside the policy
+    t = scrape()
+    assert value(t, "tether_llm_limit_refusals_total", limit="tokens") == 1
+    assert value(t, "tether_llm_limit_refusals_total", limit="gpu_queue") == 1
+    assert "limit=\"unknown\"" not in t
+
+
+def test_malformed_gateway_fields_still_record_the_event():
+    # A counter must never cost the audit record: the event is stored before the transaction commits.
+    gateway_event("llm.request", provider="anthropic", status=200, usage="lots", duration_ms="slow")
+    gateway_event("llm.request", provider="anthropic", status=200, usage={"output_tokens": True})
+    gateway_event("guardrail.block", success=False, direction="input", rules=7)
+    t = scrape()
+    assert value(t, "tether_audit_events_total", event_type="llm.request", outcome="success") == 2
+    assert value(t, "tether_llm_tokens_total", kind="output_tokens", provider="anthropic") is None
+    assert value(t, "tether_guardrail_blocks_total", direction="input", rule="unknown") == 1
+
+
 def test_gauges_from_the_database():
     start_session(client, {"device_id": "mac-1", "agent": "claude", "repo": "git@github.com:co/repo.git"}, USER)
     t = scrape()

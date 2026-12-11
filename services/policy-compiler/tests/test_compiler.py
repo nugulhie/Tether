@@ -128,10 +128,26 @@ def test_rejects_bad_github_grant(perms):
     {"openai": {"models": [""]}},
     {"gemini": {"models": ["x"]}},
     {"max_requests_per_minute": 0},
+    {"max_concurrent_requests": 0},
+    {"max_concurrent_requests": True},
+    {"daily_limits": {}},
+    {"daily_limits": {"requests": 0}},
+    {"daily_limits": {"tokens": "1000"}},
+    {"daily_limits": {"cost": 10}},
+    {"daily_limits": {"gemini": {"tokens": 10}}},
+    {"daily_limits": {"anthropic": {}}},
+    {"daily_limits": {"anthropic": {"dollars": 5}}},
+    {"daily_limits": {"local": {"requests": -1}}},
 ])
 def test_rejects_bad_llm_grant(llm):
     with pytest.raises(PolicyError):
         compile_policy(policy(llm=llm))
+
+
+def test_accepts_usage_limits():
+    llm = {"anthropic": {"models": ["claude-*"]}, "max_concurrent_requests": 4,
+           "daily_limits": {"requests": 2000, "tokens": 5_000_000, "anthropic": {"tokens": 1_000_000}, "local": {"requests": 500}}}
+    compile_policy(policy(llm=llm))
 
 
 def test_registries_default_to_read_only():

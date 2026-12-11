@@ -27,6 +27,14 @@ llm:
   anthropic: {models: ["claude-*"]}
   openai: {models: ["gpt-*"]}
   max_requests_per_minute: 120
+  max_concurrent_requests: 8          # per person, all providers
+  # Per person per day (midnight in USAGE_TIMEZONE). Counted from the first day whether set or not
+  # (tether-admin usage); set them once a few weeks of counts show what normal use is. Every token kind
+  # counts, cache reads included.
+  # daily_limits:
+  #   requests: 5000
+  #   tokens: 50000000
+  #   anthropic: {tokens: 20000000}
 agent_binaries: [/usr/local/libexec/tether/claude, /usr/local/libexec/tether/codex, /usr/local/bin/node, /usr/local/bin/tether-agent]
 guardrails:
   input: {secrets: true, pii: true, deny_patterns: []}

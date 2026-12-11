@@ -153,3 +153,39 @@ tests:
             exp_annotations:
               summary: "anthropic: over 20% of model requests fail"
               description: "Provider outage or the local inference engine; sudo tether-doctor"
+
+  - name: usage limits are not probing; a saturated GPU queue is reported
+    interval: 1m
+    input_series:
+      # 120 refusals an hour, 108 of them usage limits: 12 left, under the probing threshold (20).
+      - series: 'tether_audit_events_total{job="tether", instance="s:443", event_type="llm.denied", outcome="failure"}'
+        values: '0+2x60'
+      - series: 'tether_llm_limit_refusals_total{job="tether", instance="s:443", limit="tokens"}'
+        values: '0+0.8x60'
+      - series: 'tether_llm_limit_refusals_total{job="tether", instance="s:443", limit="gpu_queue"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: TetherModelAccessDeniedHigh
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: TetherGpuQueueRefusing
+        exp_alerts:
+          - exp_labels: {severity: warning, job: tether, instance: "s:443"}
+            exp_annotations:
+              summary: "The self-hosted model queue refused 15 requests in 15 minutes"
+              description: "The GPU is saturated: requests found the queue full or waited past LOCAL_QUEUE_TIMEOUT_SECONDS. Raise LOCAL_MAX_CONCURRENT if the engine has room, or add capacity; sudo tether-admin usage shows who uses it"
+
+  - name: model requests outside the policy
+    interval: 1m
+    input_series:
+      - series: 'tether_audit_events_total{job="tether", instance="s:443", event_type="llm.denied", outcome="failure"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: TetherModelAccessDeniedHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, job: tether, instance: "s:443"}
+            exp_annotations:
+              summary: "Tether refused 60 model requests in an hour"
+              description: "Models outside the policy or unconfigured providers: a misconfigured agent or probing; see llm.denied events"

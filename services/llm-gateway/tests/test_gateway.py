@@ -27,6 +27,7 @@ class World:
     def __init__(self, monkeypatch, session=SESSION, introspect_status=200):
         self.upstream, self.audits, self.contents, self.introspects = [], [], [], 0
         self.content_status = 200
+        self.reserves, self.reserve_reply = [], lambda req: httpx.Response(200, json={"usage": {}, "limits": {}})
         self.session, self.introspect_status = session, introspect_status
         self.upstream_response = lambda req: resp(200, SSE, {"content-type": "text/event-stream", "request-id": "req_1",
                                                            "anthropic-ratelimit-unified-status": "allowed", "set-cookie": "x=1"})
@@ -36,7 +37,7 @@ class World:
         monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-company")
         monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-company")
         monkeypatch.setenv("LLM_GATEWAY_TOKEN", "gw-secret")
-        g._sessions.clear(); g._rate.clear()
+        g._sessions.clear(); g._rate.clear(); g._inflight.clear(); g.gpu_queue.__init__()
 
     def handle_upstream(self, req):
         self.upstream.append(req)
@@ -49,6 +50,9 @@ class World:
             if json.loads(req.content)["session_token"] != "ast_good" or self.introspect_status != 200:
                 return httpx.Response(401, json={"detail": "invalid or expired session token"})
             return httpx.Response(200, json=self.session)
+        if req.url.path == "/v1/llm/usage/reserve":
+            self.reserves.append(json.loads(req.content))
+            return self.reserve_reply(req)
         if req.url.path == "/v1/audit/content":
             if self.content_status != 200:
                 return httpx.Response(self.content_status, json={"detail": "unavailable"})
@@ -450,3 +454,147 @@ def test_provider_without_a_company_key_is_refused_plainly(monkeypatch, provider
     assert r.status_code == 503 and "not configured on this gateway" in r.text
     assert w.upstream == [] and w.contents == []  # nothing sent, nothing stored
     assert w.audits[-1]["event_type"] == "llm.denied" and w.audits[-1]["data"]["provider"] == provider
+
+
+# --- usage limits (ADR 0002, B2) ---------------------------------------------------------
+
+def test_each_model_request_is_reserved_first(monkeypatch):
+    w = World(monkeypatch)
+    assert post(client()).status_code == 200
+    assert w.reserves == [{"session_id": "sid-1", "user_id": "kim", "provider": "anthropic"}]
+    assert g._inflight == {}  # released when the stream ended
+
+
+def test_token_counting_and_model_lists_are_not_metered(monkeypatch):
+    w = World(monkeypatch)
+    w.upstream_response = lambda req: resp(200, json_body={"input_tokens": 3, "data": []})
+    assert post(client(), path="/anthropic/v1/messages/count_tokens").status_code == 200
+    assert client().get("/anthropic/v1/models", headers=TOKEN).status_code == 200
+    assert w.reserves == []
+
+
+def test_daily_limit_refuses_before_anything_is_stored_or_sent(monkeypatch):
+    w = World(monkeypatch)
+    w.reserve_reply = lambda req: httpx.Response(429, headers={"retry-after": "5400"}, json={"detail": {
+        "message": "daily tokens limit reached (1000000)", "limit": "tokens", "value": 1000000, "retry_after": 5400}})
+    r = post(client())
+    assert r.status_code == 429 and r.headers["retry-after"] == "5400"
+    assert r.json()["error"]["type"] == "rate_limit_error" and "daily tokens limit" in r.json()["error"]["message"]
+    assert w.upstream == [] and w.contents == [] and g._inflight == {}
+    e = w.audits[-1]
+    assert e["event_type"] == "llm.denied" and e["data"]["limit"] == "tokens" and e["success"] is False
+
+
+@pytest.mark.parametrize("reply", [lambda req: httpx.Response(500, json={}),
+                                   lambda req: (_ for _ in ()).throw(httpx.ConnectError("down"))])
+def test_no_count_no_request(monkeypatch, reply):
+    w = World(monkeypatch)
+    w.reserve_reply = reply
+    assert post(client()).status_code == 503
+    assert w.upstream == [] and g._inflight == {}
+
+
+def test_concurrent_requests_per_person(monkeypatch):
+    w = World(monkeypatch, session={**SESSION, "llm": {**SESSION["llm"], "max_concurrent_requests": 2}})
+    g._inflight["kim"] = 2  # two requests of kim's still streaming
+    r = post(client())
+    assert r.status_code == 429 and w.upstream == [] and w.reserves == []
+    assert w.audits[-1]["data"]["limit"] == "concurrent"
+    assert g._inflight == {"kim": 2}  # the refused request took nothing
+    g._inflight["kim"] = 1
+    assert post(client()).status_code == 200 and g._inflight == {"kim": 1}
+
+
+def test_held_counts_released_on_every_ending(monkeypatch):
+    w = local_world(monkeypatch)
+    monkeypatch.setenv("LOCAL_MAX_CONCURRENT", "1")
+    w.upstream_response = lambda req: (_ for _ in ()).throw(httpx.ConnectError("gpu down"))
+    assert local_post(client()).status_code == 502
+    w.upstream_response = lambda req: resp(200, json_body={"choices": [], "usage": {"prompt_tokens": 1}})
+    assert local_post(client()).status_code == 200
+    w.content_status = 503
+    assert local_post(client()).status_code == 503
+    assert g._inflight == {} and g.gpu_queue.active == 0
+
+
+def test_gpu_queue_full_is_refused(monkeypatch):
+    w = local_world(monkeypatch)
+    monkeypatch.setenv("LOCAL_MAX_CONCURRENT", "1")
+    monkeypatch.setenv("LOCAL_QUEUE_MAX", "0")
+    g.gpu_queue.active = 1  # one request on the GPU
+    r = local_post(client())
+    assert r.status_code == 429 and w.upstream == [] and "queue is full" in r.text
+    e = w.audits[-1]
+    assert e["event_type"] == "llm.denied" and e["data"]["limit"] == "gpu_queue"
+    g.gpu_queue.active = 0
+    assert local_post(client()).status_code == 200
+    assert w.audits[-1]["data"]["queue_ms"] >= 0 and g.gpu_queue.active == 0
+
+
+def test_gpu_queue_only_for_local_models(monkeypatch):
+    World(monkeypatch)
+    monkeypatch.setenv("LOCAL_MAX_CONCURRENT", "1")
+    monkeypatch.setenv("LOCAL_QUEUE_MAX", "0")
+    g.gpu_queue.active = 1
+    assert post(client()).status_code == 200
+
+
+def run(coro):
+    import asyncio
+    return asyncio.run(coro)
+
+
+def test_gpu_queue_is_first_in_first_out(monkeypatch):
+    import asyncio
+    monkeypatch.setenv("LOCAL_MAX_CONCURRENT", "2")
+
+    async def scenario():
+        q, order = g.GpuQueue(), []
+        assert await q.acquire() and await q.acquire()
+
+        async def waiter(name):
+            await q.acquire()
+            order.append(name)
+        tasks = [asyncio.create_task(waiter(n)) for n in ("a", "b", "c")]
+        await asyncio.sleep(0)
+        assert q.waiting == 3 and q.active == 2
+        for _ in range(3):
+            q.release()
+            await asyncio.sleep(0)
+        await asyncio.gather(*tasks)
+        assert order == ["a", "b", "c"] and q.active == 2
+        q.release(); q.release()
+        assert q.active == 0 and q.waiting == 0
+    run(scenario())
+
+
+def test_gpu_queue_timeout_and_cancel_leave_no_slot_behind(monkeypatch):
+    import asyncio
+    monkeypatch.setenv("LOCAL_MAX_CONCURRENT", "1")
+    monkeypatch.setenv("LOCAL_QUEUE_TIMEOUT_SECONDS", "0")
+
+    async def scenario():
+        q = g.GpuQueue()
+        assert await q.acquire()
+        with pytest.raises(g.LimitRefused) as e:
+            await q.acquire()
+        assert e.value.limit == "gpu_queue" and q.waiting == 0
+        monkeypatch.setenv("LOCAL_QUEUE_TIMEOUT_SECONDS", "60")
+        t = asyncio.create_task(q.acquire())
+        await asyncio.sleep(0)
+        t.cancel()  # the client went away while waiting
+        with pytest.raises(asyncio.CancelledError):
+            await t
+        assert q.waiting == 0
+        q.release()
+        assert q.active == 0
+    run(scenario())
+
+
+def test_gpu_queue_off_by_default(monkeypatch):
+    monkeypatch.delenv("LOCAL_MAX_CONCURRENT", raising=False)
+
+    async def scenario():
+        q = g.GpuQueue()
+        assert await q.acquire() is False and q.active == 0
+    run(scenario())

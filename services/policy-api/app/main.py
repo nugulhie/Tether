@@ -17,10 +17,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, delete, exists, func, or_, select, update
 from policy_compiler import PolicyError, compile_policy, policy_hash, static_part
 from policy_compiler import bundle as bundles
-from . import audit_chain, content_keys, metrics, ocsf
+from . import audit_chain, content_keys, metrics, ocsf, usage
 from .auth import Principal, SESSION_TOKEN_PREFIX, bearer, client_identity, env, hash_token, is_admin, issue_user_token, new_session_token, service_principal, verified_device, verify_user_token
 from .db import Session, migrate
-from .models import AgentJob, AgentJobRun, AgentSession, AuditEvent, ContentHold, GuardrailBypass, LlmContent, Policy, PolicyBundle, SessionToken, now
+from .models import AgentJob, AgentJobRun, AgentSession, AuditEvent, ContentHold, GuardrailBypass, LlmContent, LlmUsageDaily, Policy, PolicyBundle, SessionToken, now
 
 WORKSPACE="/workspace"
 Id=Field(min_length=1,max_length=128)
@@ -340,6 +340,9 @@ def audit(req:AuditReq,p:Principal=Depends(require("user","session","service")))
                 if not s or s.user_id!=p.user_id: raise HTTPException(404,"session not found")
             actor=p
         record(db,req.event_type,actor,source=p.user_id if p.kind=="service" else f"{p.kind}-client",session_id=session_id,success=req.success,message=req.message,data=req.data)
+        if req.event_type=="llm.request" and p.kind=="service" and req.data.get("provider") in LLM_PROVIDERS:
+            # Tokens count toward the person's daily limits once the response has ended (app/usage.py).
+            usage.add_tokens(db,req.user_id,req.data["provider"],req.data.get("usage"))
         db.commit()
     return {"accepted":True}
 
@@ -404,6 +407,53 @@ def introspect(req:IntrospectReq,p:Principal=Depends(require("service",service="
         return {"session_id":s.id,"user_id":s.user_id,"device_id":s.device_id,"agent":s.agent,"repo":s.repo,"environment":s.environment,
                 "policy_id":pol.id,"policy_version":pol.version,"llm":pol.document.get("llm") or {},"expires_at":utc(t.expires_at).isoformat(),
                 "guardrails":pol.document.get("guardrails"),"guardrail_bypasses":[bypass_view(b) for b in bypasses]}
+
+# --- daily model limits per person (ADR 0002, B2) -----------------------------------
+
+LLM_PROVIDERS=("anthropic","openai","local")
+
+class ReserveReq(BaseModel):
+    session_id:str=Id; user_id:str=Id; provider:str=Field(pattern="^(anthropic|openai|local)$")
+
+@app.post("/v1/llm/usage/reserve")
+def reserve_usage(req:ReserveReq,p:Principal=Depends(require("service",service="llm-gateway"))):
+    """Count one model request against the person's daily limits (the session's policy, llm.daily_limits).
+
+    429 when a limit is reached, with retry_after until the day ends in USAGE_TIMEZONE. The gateway calls
+    this before anything is sent upstream; tokens are added later from its llm.request event.
+    """
+    with Session() as db:
+        s=db.get(AgentSession,req.session_id)
+        if not s or s.user_id!=req.user_id: raise HTTPException(404,"session not found")
+        pol=pinned_policy(db,s)
+        if not pol: raise HTTPException(401,"session policy superseded")
+        limits=(pol.document.get("llm") or {}).get("daily_limits") or {}
+    try: used=usage.reserve(Session,req.user_id,req.provider,limits)
+    except usage.LimitReached as e:
+        raise HTTPException(429,{"message":str(e),"limit":e.limit,"value":e.value,"retry_after":e.retry_after},headers={"retry-after":str(e.retry_after)})
+    return {"usage":used,"limits":limits}
+
+@app.get("/v1/admin/llm/usage")
+def llm_usage(day:str|None=Query(default=None,pattern=r"^\d{4}-\d{2}-\d{2}$"),user_id:str|None=Query(default=None,max_length=128),
+              p:Principal=Depends(require("admin"))):
+    """Model use per person for one day (default: today in USAGE_TIMEZONE), most tokens first."""
+    day=day or usage.today()
+    with Session() as db:
+        q=select(LlmUsageDaily).where(LlmUsageDaily.day==day)
+        if user_id: q=q.where(LlmUsageDaily.user_id==user_id)
+        by_user={}
+        for r in db.scalars(q): by_user.setdefault(r.user_id,[]).append(r)
+    people=[{"user_id":u,**usage.usage_view(rows,day)} for u,rows in by_user.items()]
+    people.sort(key=lambda x:(-x["tokens"],-x["requests"],x["user_id"]))
+    return {"day":day,"timezone":str(usage.zone()),"users":people}
+
+@app.get("/v1/llm/usage")
+def my_llm_usage(p:Principal=Depends(require("user","session"))):
+    """The caller's own model use today."""
+    day=usage.today()
+    with Session() as db:
+        rows=db.scalars(select(LlmUsageDaily).where(LlmUsageDaily.user_id==p.user_id,LlmUsageDaily.day==day)).all()
+    return {"user_id":p.user_id,"timezone":str(usage.zone()),**usage.usage_view(rows,day)}
 
 # --- prompt and response content (ADR 0001, D5) -----------------------------------
 

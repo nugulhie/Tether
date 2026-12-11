@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, Index, Integer, LargeBinary, String, Text
+from sqlalchemy import JSON, BigInteger, Boolean, DateTime, Index, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -163,3 +163,16 @@ class AgentJobRun(Base):
     diff_content_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     diff_truncated: Mapped[bool] = mapped_column(Boolean, default=False)
     finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class LlmUsageDaily(Base):
+    # Model use per person, day and provider, for the policy's daily limits (llm.daily_limits, ADR 0002 B2).
+    # requests is reserved by the LLM gateway before a request goes upstream; tokens are added from the
+    # gateway's llm.request audit event when the response has ended. day is the date in USAGE_TIMEZONE.
+    __tablename__ = "llm_usage_daily"
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32), primary_key=True)
+    requests: Mapped[int] = mapped_column(Integer, default=0)
+    tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

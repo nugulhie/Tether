@@ -76,6 +76,14 @@ def main():
                      {"model": "claude-opus-5-5", "max_tokens": 8, "messages": []})
     check("llm-gateway: unknown session token refused", status == 401, f"{status} {r}")
 
+    # Daily limits (ADR 0002, B2): the gateway's reservation lands in Postgres (migration 0014) and shows per person.
+    status, r = call("POST", f"{POLICY_API}/v1/llm/usage/reserve", "dev-gateway-token",
+                     {"session_id": s["session_id"], "user_id": s["user_id"], "provider": "anthropic"})
+    check("usage: model request reserved for the person", status == 200 and r.get("usage", {}).get("requests") == 1, f"{status} {r}")
+    status, r = call("GET", f"{POLICY_API}/v1/admin/llm/usage", ADMIN)
+    check("usage: per-person day shown to administrators",
+          status == 200 and [u["user_id"] for u in r.get("users", [])] == ["ci-user"], f"{status} {r}")
+
     status, ev = call("GET", f"{POLICY_API}/v1/audit/events?limit=5000", "dev-siem-token")
     kinds = {e.get("metadata", {}).get("event_code") for e in ev.get("events", [])} if status == 200 else set()
     check("audit: session.create and llm.denied recorded", {"session.create", "llm.denied"} <= kinds, f"{status} {sorted(k for k in kinds if k)}")

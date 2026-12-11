@@ -60,6 +60,7 @@ services:
       AUDIT_ANCHOR_INTERVAL: ${AUDIT_ANCHOR_INTERVAL:-3600}   # chain head to the log for the SIEM, seconds
       CONTENT_ENCRYPTION_KEYS: ${CONTENT_ENCRYPTION_KEYS:?}
       CONTENT_RETENTION_DAYS: ${CONTENT_RETENTION_DAYS:-90}
+      USAGE_TIMEZONE: ${USAGE_TIMEZONE:-UTC}        # the day of llm.daily_limits
       GUARDRAIL_BYPASS_MAX_SECONDS: ${GUARDRAIL_BYPASS_MAX_SECONDS:-14400}
       POLICY_BUNDLE_PUBLIC_KEY_FILE: /etc/tether/policy-bundle.pub
       PLATFORM_LLM_GATEWAY_HOST: host.openshell.internal
@@ -104,6 +105,11 @@ services:
       LOCAL_CLIENT_KEY: /etc/tether/tls/llm-gateway-client.key
       LOCAL_CA_BUNDLE: /etc/tether/tls/service-ca.pem
       LOCAL_ALLOW_PLAINTEXT: ""
+      # GPU queue (ADR 0002, B2): requests at once on the self-hosted model, how many may wait, and for how long.
+      # One gateway process holds the queue: keep the default single uvicorn worker.
+      LOCAL_MAX_CONCURRENT: ${LOCAL_MAX_CONCURRENT:-8}
+      LOCAL_QUEUE_MAX: ${LOCAL_QUEUE_MAX:-64}
+      LOCAL_QUEUE_TIMEOUT_SECONDS: ${LOCAL_QUEUE_TIMEOUT_SECONDS:-120}
     volumes:
       - /etc/tether/tls/llm-gateway-client.crt:/etc/tether/tls/llm-gateway-client.crt:ro
       - /etc/tether/tls/llm-gateway-client.key:/etc/tether/tls/llm-gateway-client.key:ro
