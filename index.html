@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="ko" data-type="software" data-radius="sharp" data-ground="sky" data-buttons="solid" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tether: 회사 서버에 설치하는 AI 코딩 에이전트 관제 플랫폼</title>
+<meta name="claude:search" content="Tether 소개 페이지: Claude Code·Codex 같은 AI 코딩 에이전트를 회사 서버의 샌드박스 안에서만 돌게 하는 설치형 관제 플랫폼의 구조와 개발 진척 현황. 감사 기록 검증 화면, 통제 지점 네 곳, 로드맵 단계별 완료 상태, 개발 기록 타임라인, 자주 받는 질문을 담은 회색과 코발트색의 제품 카탈로그 웹페이지.">
+<meta name="description" content="Claude Code와 Codex, 사내 GPU 모델을 관리형 샌드박스 안에서만 돌게 하는 설치형 플랫폼의 구조와 개발 진척을 한 장에 정리했습니다.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Tether: 사내 AI 코딩 에이전트 관제 플랫폼">
+<meta property="og:description" content="에이전트는 관리형 샌드박스 안에서만 모델과 회사 코드에 닿습니다. 로드맵 17개 중 8개 완료.">
+<meta property="og:image" content="https://nugulhie.github.io/Tether/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#eef0f3">
+<link rel="canonical" href="https://nugulhie.github.io/Tether/">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
+<!-- Hangul: only the syllables this page uses (text=), so Plex KR is two files, not 28 -->
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500&display=swap&text=%EA%B0%80%EA%B0%81%EA%B0%90%EA%B0%91%EA%B0%9C%EA%B0%9D%EA%B1%B0%EA%B1%B4%EA%B2%80%EA%B2%83%EA%B2%8C%EA%B2%A9%EA%B2%B0%EA%B2%BD%EA%B3%84%EA%B3%A0%EA%B3%B3%EA%B3%B5%EA%B3%BC%EA%B4%80%EA%B5%90%EA%B5%AC%EA%B6%8C%EA%B7%9C%EA%B7%B8%EA%B7%BC%EA%B8%88%EA%B8%89%EA%B8%B0%EA%B8%B8%EA%B9%81%EA%B9%A8%EB%80%90%EB%81%8A%EB%81%97%EB%81%9D%EB%82%98%EB%82%A8%EB%82%AC%EB%82%B4%EB%82%B8%EB%84%88%EB%84%90%EB%84%A3%EB%84%A4%EB%84%B7%EB%85%84%EB%85%B8%EB%89%B4%EB%8A%94%EB%8A%A5%EB%8B%88%EB%8B%99%EB%8B%A4%EB%8B%A8%EB%8B%BF%EB%8C%80%EB%8D%B0%EB%8D%B8%EB%8F%84%EB%8F%8C%EB%8F%95%EB%8F%99%EB%90%98%EB%90%9C%EB%90%A8%EB%90%A9%EB%91%90%EB%91%A1%EB%93%9C%EB%93%A0%EB%93%A4%EB%93%AD%EB%93%B1%EB%94%A9%EB%95%8C%EB%9B%B0%EB%9D%BC%EB%9E%98%EB%9E%A8%EB%9E%AB%EB%9F%89%EB%9F%AC%EB%9F%B0%EB%A0%88%EB%A0%A4%EB%A1%80%EB%A1%9C%EB%A1%9D%EB%A1%A0%EB%A1%A4%EB%A3%8C%EB%A3%A8%EB%A5%BC%EB%A6%84%EB%A6%AC%EB%A6%B4%EB%A6%BC%EB%A7%88%EB%A7%89%EB%A7%8C%EB%A7%8E%EB%A7%9E%EB%A7%A4%EB%A7%B5%EB%A9%94%EB%A9%B4%EB%AA%85%EB%AA%A8%EB%AA%A9%EB%AC%B4%EB%AC%B6%EB%AC%B8%EB%AF%B8%EB%AF%BC%EB%B0%80%EB%B0%8B%EB%B0%94%EB%B0%95%EB%B0%96%EB%B0%98%EB%B0%9B%EB%B0%9C%EB%B0%A9%EB%B0%B1%EB%B2%84%EB%B2%88%EB%B2%94%EB%B2%95%EB%B2%A4%EB%B2%BD%EB%B3%80%EB%B3%84%EB%B3%B4%EB%B3%B5%EB%B3%B8%EB%B6%80%EB%B6%81%EB%B6%84%EB%B9%84%EC%82%AC%EC%82%AD%EC%82%B0%EC%83%81%EC%83%88%EC%83%89%EC%83%8C%EC%83%9D%EC%84%9C%EC%84%A0%EC%84%A4%EC%84%B1%EC%84%B8%EC%85%98%EC%86%8C%EC%86%8D%EC%88%98%EC%88%9C%EC%8A%A4%EC%8A%B5%EC%8A%B9%EC%8B%9C%EC%8B%9D%EC%8B%A4%EC%8B%AC%EC%93%B0%EC%95%84%EC%95%88%EC%95%8A%EC%95%8C%EC%95%94%EC%95%BC%EC%96%B4%EC%97%85%EC%97%86%EC%97%87%EC%97%88%EC%97%90%EC%97%AC%EC%97%B0%EC%97%B4%EC%97%BD%EC%98%81%EC%98%86%EC%98%A4%EC%98%A8%EC%99%80%EC%99%84%EC%99%B8%EC%9A%94%EC%9A%A9%EC%9A%B4%EC%9A%B8%EC%9B%8C%EC%9B%90%EC%9B%94%EC%9B%A8%EC%9B%B9%EC%9C%84%EC%9C%A0%EC%9C%BC%EC%9D%80%EC%9D%84%EC%9D%8C%EC%9D%8D%EC%9D%98%EC%9D%B4%EC%9D%B8%EC%9D%BC%EC%9D%BD%EC%9E%85%EC%9E%88%EC%9E%90%EC%9E%91%EC%9E%98%EC%9E%A1%EC%9E%A5%EC%9E%AC%EC%A0%81%EC%A0%84%EC%A0%90%EC%A0%91%EC%A0%95%EC%A0%9C%EC%A1%B0%EC%A1%B4%EC%A2%85%EC%A3%BC%EC%A4%80%EC%A4%91%EC%A6%9D%EC%A7%80%EC%A7%81%EC%A7%84%EC%A7%88%EC%A7%91%EC%AA%BD%EC%B0%A8%EC%B0%BE%EC%B1%85%EC%B2%98%EC%B2%99%EC%B2%AB%EC%B2%AD%EC%B2%B4%EC%B3%90%EC%B6%9C%EC%B8%A1%EC%B9%98%EC%B9%99%EC%B9%B4%EC%BB%A4%EC%BB%AC%EC%BB%B4%EC%BC%80%EC%BD%94%ED%81%AC%ED%81%B0%ED%81%B4%ED%82%A4%ED%82%AC%ED%82%B9%ED%83%90%ED%83%9C%ED%83%9D%ED%84%B0%ED%86%A0%ED%86%B5%ED%8A%B8%ED%8C%80%ED%8C%8C%ED%8C%90%ED%8C%A8%ED%8F%89%ED%8F%90%ED%8F%AC%ED%8F%BC%ED%91%9C%ED%92%88%ED%94%84%ED%94%8C%ED%94%BC%ED%95%84%ED%95%98%ED%95%9C%ED%95%A0%ED%95%A9%ED%95%AD%ED%95%B4%ED%95%B5%ED%96%88%ED%96%89%ED%97%98%ED%98%84%ED%98%95%ED%98%B8%ED%99%94%ED%99%95%ED%99%A9%ED%9A%8C" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<style>
+:root {
+  --p-bg: #eef0f3; --p-surface: #e2e5ea; --p-ink: #0b0c0e; --p-muted: #5d6470;
+  --p-accent: #1f2de6; --p-accent-ink: #ffffff; --p-action: #1f2de6; --p-action-ink: #ffffff;
+  --p-inv-bg: #0b0c0e; --p-inv-surface: #17181a; --p-inv-ink: #eef0f3; --p-inv-muted: #8e8f92;
+  --p-inv-accent: #eef0f3; --p-inv-accent-ink: #0b0c0e; --p-inv-action: #eef0f3; --p-inv-action-ink: #0b0c0e;
+  --font-display: "Schibsted Grotesk", "IBM Plex Sans KR", system-ui, sans-serif;
+  --font-text: "Schibsted Grotesk", "IBM Plex Sans KR", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "IBM Plex Sans KR", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 400;
+  --display-tracking: -0.035em;
+  --display-tracking-xl: -0.042em;
+  --ly-scale: 0.98;
+}
+</style>
+<link rel="stylesheet" href="assets/ui/base.css">
+<link rel="stylesheet" href="assets/ui/window/fragment.css">
+<link rel="stylesheet" href="assets/ui/terminal-run/fragment.css">
+<link rel="stylesheet" href="assets/ui/checklist/fragment.css">
+<link rel="stylesheet" href="assets/ui/toggles/fragment.css">
+<link rel="stylesheet" href="assets/ui/notify/fragment.css">
+<link rel="stylesheet" href="assets/diagrams/diagram.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/liquid-type/moment.js">
+<style>
+  /* 한글 줄바꿈: 어절 단위 */
+  h1, h2, h3, p, li { word-break: keep-all; }
+
+  /* hero (collage): the lit sky ground of the art frame, the result card over the window */
+  .hero__art { background:
+      radial-gradient(70% 60% at 18% 12%, color-mix(in oklab, var(--ground-surface) 80%, white), transparent 70%),
+      radial-gradient(60% 50% at 90% 100%, color-mix(in oklab, var(--ground-bg) 80%, var(--ground-accent)), transparent 70%),
+      var(--ground-bg); }
+  .hero__art > .ly-piece--note { left: var(--s-6); bottom: var(--s-6); width: 300px; z-index: 2; }
+  .ly-piece--main .ui-win__main { padding-right: var(--ly-cut-room); }
+  .hero__proof { font-size: var(--t-small); color: var(--muted); }
+  .n-card { background: #fff; color: #16181a; border-radius: 10px; padding: 14px 16px; font: 400 13px/1.4 var(--font-text);
+            box-shadow: 0 0 0 1px rgb(0 0 0 / .07), 0 18px 40px -20px rgb(0 0 0 / .45); }
+  .n-card__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+  .n-card__row b { font-weight: 500; font-size: 14px; }
+  .n-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 99px; font-size: 13px; font-weight: 500; background: #fde8e6; color: #9b2216; }
+  .n-line { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid rgb(0 0 0 / .06); color: #3d4247; }
+  .n-line i { width: 18px; height: 18px; border-radius: 50%; flex: none; display: grid; place-items: center; background: #e6ebfd; color: #1f2de6; font-style: normal; font-size: 13px; font-weight: 600; }
+  .n-line i.warn { background: #fde8e6; color: #9b2216; }
+  .n-line b { font-weight: 500; color: #16181a; }
+  @media (max-width: 1023px) { .hero__art > .ly-piece--note { left: var(--s-4); bottom: var(--s-4); width: 270px; } }
+
+  /* app-frame (sections-library.md, the whole recipe) */
+  .app.ui { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin-top: var(--s-7); background: var(--u-bg); border: 1px solid var(--u-border); border-radius: var(--u-r); box-shadow: var(--u-shadow); }
+  .app > .app__pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  .app > .app__pane + .app__pane { border-left: 1px solid var(--u-line); }
+  .app > .app__pane > .ui-panel { width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+  .app > .app__pane::after { content: ""; position: absolute; inset: auto 0 0 0; height: 64px; background: linear-gradient(transparent, var(--u-bg)); pointer-events: none; }
+  @media (min-width: 1024px) and (max-width: 1279px) { .app.ui { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); } }
+  @media (max-width: 1023px) {
+    .app.ui { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+    .app > .app__pane--list { max-height: 252px; }
+    .app > .app__pane--list::after { display: none; }
+    .app .ui-win__side { display: none; }
+    .app .ui-win__body { grid-template-columns: minmax(0, 1fr); }
+    .app > .app__pane + .app__pane { border-left: 0; border-top: 1px solid var(--u-line); }
+  }
+  @media (max-width: 639px) {
+    .app.ui { grid-template-rows: minmax(0, 1fr); }
+    .app > .app__pane--list { display: none; }
+    .app > .app__pane + .app__pane { border-top: 0; }
+  }
+
+  /* features-2x2 */
+  #control .panel { --p-h: 300px; }
+  #control .dg { --dg-muted: var(--ink); }
+  @media (max-width: 639px) { #control .panel { --p-h: 180px; } }
+
+  /* status: the stacked bar (a visual) and the stage marks */
+  .s-side { display: grid; gap: var(--s-5); align-content: start; }
+  .s-panel { --p-h: 168px; height: var(--p-h); position: relative; overflow: hidden; border-radius: var(--r-md); display: grid; place-items: center; padding: 0 var(--s-6); background:
+      radial-gradient(80% 70% at 20% 0%, color-mix(in oklab, var(--ground-surface) 80%, white), transparent 70%), var(--ground-bg); }
+  .s-card { width: 100%; padding: 16px 18px; display: grid; gap: 12px; font: 400 13px/1.4 var(--font-text); color: #16181a; }
+  .s-card__head { display: flex; justify-content: space-between; gap: 12px; } .s-card__head b { font-weight: 500; font-size: 14px; } .s-card__head span { color: #5d6470; }
+  .s-bar { display: flex; height: 28px; border-radius: 6px; overflow: hidden; gap: 2px; }
+  .s-cols { margin-top: var(--s-7); }
+  @media (min-width: 640px) and (max-width: 1023px) { #status { --h: 2 } .s-cols > .span-4 { grid-column: 1 / -1; } }
+  @media (max-width: 639px) { #status { --hm: 2 } }
+  .s-bar > i { display: block; flex: var(--n) 1 0; }
+  .s-bar .is-done { background: var(--p-accent); }
+  .s-bar .is-part { background: color-mix(in oklab, var(--p-accent) 35%, var(--p-surface)); }
+  .s-bar .is-todo { background: var(--p-surface); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--p-ink) 14%, transparent); }
+  .s-key { display: flex; flex-wrap: wrap; gap: 8px 20px; font-weight: 500; }
+  .s-key span { display: inline-flex; align-items: center; gap: var(--s-2); }
+  .s-key span::before { content: ""; width: 12px; height: 12px; border-radius: 3px; background: var(--c); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--p-ink) 14%, transparent); }
+  .s-state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
+  .s-state::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--p-accent); }
+  .s-state--part::before { background: color-mix(in oklab, var(--p-accent) 35%, var(--p-surface)); box-shadow: inset 0 0 0 1px var(--p-accent); }
+  .s-state--todo { color: #5d6470; }
+  .s-state--todo::before { background: transparent; box-shadow: inset 0 0 0 1.5px #5d6470; }
+  .s-col { padding: 16px 18px 8px; align-self: stretch; font: 400 14px/1.4 var(--font-text); color: #16181a; }
+  .s-col__head { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid rgb(0 0 0 / .08); }
+  .s-col__head b { font-weight: 500; display: inline-flex; align-items: center; gap: 8px; }
+  .s-col__ic { width: 20px; height: 20px; object-fit: contain; }
+  @media (max-width: 639px) { .s-list > li { padding: 16px 0; } .s-panel { --p-h: 220px; } .s-col { padding-bottom: 16px; } } .s-col__head span { color: #5d6470; white-space: nowrap; }
+  .s-list { list-style: none; margin: 0; padding: 0; }
+  .s-list > li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid rgb(0 0 0 / .06); }
+  .s-list > li:last-child { border-bottom: 0; }
+  .s-list__value { white-space: nowrap; }
+
+  /* history: the rail and the small terminal in each panel */
+  .rail { list-style: none; padding: 0; margin: 0; }
+  .rail > li { display: grid; gap: var(--s-3); align-content: start; }
+  .rail .panel { --p-h: 240px; height: var(--p-h); position: relative; overflow: hidden; border-radius: var(--r-md); background:
+      radial-gradient(80% 70% at 20% 0%, color-mix(in oklab, var(--ground-surface) 80%, white), transparent 70%), var(--ground-bg); }
+  .r-term { position: absolute; left: 20px; right: 20px; top: 28px; background: #0f1115; color: #d9dde3; border-radius: 8px; padding: 12px 14px;
+            font: 400 13px/1.7 var(--font-mono); box-shadow: 0 16px 36px -20px rgb(0 0 0 / .6); }
+  .r-term > span { display: block; overflow-wrap: anywhere; }
+  .r-term .p { color: #9aa2b1; }
+  .r-term .ok { color: #7ee2a8; }
+  .r-term .bad { color: #ff9a8a; }
+  .rail__line { position: relative; height: 8px; margin-top: var(--s-2); }
+  .rail__line::before { content: ""; position: absolute; left: 0; right: calc(-1 * var(--s-5)); top: 3.5px; height: 1px; background: var(--line-strong); }
+  .rail > li:last-child .rail__line::before { right: 0; }
+  .rail__line::after { content: ""; position: absolute; left: 0; top: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); }
+  .rail > li:last-child .rail__line::after { background: var(--p-accent); }
+  .rail p { margin: 0; }
+  @media (max-width: 1023px) { .rail > li { grid-column: auto / span 6; } .rail .panel { --p-h: 160px; } }
+  @media (max-width: 639px) { #history { --hm: 2 } .rail > li { grid-column: 1 / -1; } .rail .panel { --p-h: 200px; } .rail__line { display: none; } }
+
+  .faq__term { --p-h: 440px; height: var(--p-h); position: relative; overflow: hidden; border-radius: var(--r-md); margin-top: var(--s-4); background:
+      radial-gradient(80% 70% at 20% 0%, color-mix(in oklab, var(--ground-surface) 80%, white), transparent 70%), var(--ground-bg); }
+  @media (max-width: 639px) { .faq__term { --p-h: 168px; } }
+
+  /* the statement (liquid-type) */
+  #rule .mo-lt__type { font: var(--display-weight) clamp(44px, 6.4vw, 104px)/1.04 var(--font-display); letter-spacing: var(--display-tracking-xl); max-width: 12ch; margin: 0; }
+  #rule .rule__text { font-size: var(--t-lead); line-height: 1.6; max-width: 46ch; margin-top: var(--s-6); }
+  .rule__facts { list-style: none; padding: 0; margin: var(--s-8) 0 0; }
+  .rule__facts li { display: grid; gap: var(--s-2); padding-top: var(--s-4); border-top: 1px solid var(--line); }
+  .rule__facts b { font-weight: 500; }
+  @media (max-width: 1023px) { .rule__facts li { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<!-- type: software
+     deal: hero collage, nav nav-cards -> nav-centre (no photographs for its cards), close close-type, footer footer-dark,
+     rhythm space, buttons solid, mark initial, ground sky, grounds none, effect none (the lit sky ground in CSS)
+     palette cool-grey-cobalt (a cool grey ground and one cobalt accent: the console colours security tools are read in);
+     type schibsted + JetBrains Mono, IBM Plex Sans KR added for Hangul
+     moments: liquid-type on #rule (the statement section) -->
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">본문으로 건너뛰기</a>
+    <a class="nav__logo" href="#top"><span class="mark mark--initial" aria-hidden="true">T</span>Tether</a>
+    <nav class="nav__links" aria-label="주 메뉴">
+      <div class="nav__item"><a class="nav__link" href="#audit">감사 검증</a></div>
+      <div class="nav__item"><a class="nav__link" href="#control">통제 지점</a></div>
+      <div class="nav__item"><a class="nav__link" href="#history">개발 기록</a></div>
+      <div class="nav__item"><a class="nav__link" href="#faq">질문</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="#status">진척 현황 보기</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="메뉴">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--collage" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text grid hero__grid">
+      <div class="hero__text span-5">
+        <h1 id="hero-h">사내 AI 코딩 에이전트 관제 플랫폼</h1>
+        <p class="hero__lead">Tether는 Claude Code와 Codex, 사내 GPU 모델을 회사 서버의 샌드박스 안에서만 돌게 합니다. 모든 모델 호출은 회사 게이트웨이를 거쳐 감사 기록에 남습니다.</p>
+        <div class="btn-row"><a class="btn btn--primary" href="#status">진척 현황 보기<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></div>
+        <p class="hero__proof">로드맵 17개 항목 중 8개 완료, 2026년 12월 8일 기준</p>
+      </div>
+      <div class="hero__art span-6 start-7" role="img" aria-label="Tether 관리자 화면: 팀별 작업 승인 목록과, 주민등록번호 형식이 든 요청을 가드레일이 막은 결과 카드">
+        <div class="ly-piece ly-piece--main" aria-hidden="true">
+          <div class="ui ui-panel ui-win" data-ui="window" data-ui-still data-open="승인 대기" data-work="검사 중" data-done="실행됨">
+            <div class="ui-win__bar">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-win__crumb">Tether <i>/</i> <b>작업 승인</b></span>
+              <span class="ui-spacer"></span>
+              <span class="ui-win__search" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span class="ui-win__ph">검색</span><span class="ui-kbd">/</span></span>
+            </div>
+            <div class="ui-win__body">
+              <nav class="ui-win__side" aria-hidden="true">
+                <span class="ui-win__nav is-on"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M2.5 9h3l1 1.5h3l1-1.5h3"/><path d="M2.5 9 4 3.5h8L13.5 9v3.5h-11z"/></svg>승인 대기<em>2</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>실행 중<em>1</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg>끝남</span>
+                <span class="ui-win__label">보기</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>세션</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>감사 기록</span>
+              </nav>
+              <div class="ui-win__main">
+                <div class="ui-win__cols" aria-hidden="true"><span>요청</span><span>작업</span><span>상태</span><span>경과</span></div>
+                <ul class="ui-win__rows">
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">결</span><span class="ui-win__who">결제팀</span><span class="ui-win__sub">payments-api · 로컬 에이전트</span><span class="ui-win__st" data-st>승인 대기</span><span class="ui-win__age">2분</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">검</span><span class="ui-win__who">검색팀</span><span class="ui-win__sub">search-indexer · Codex</span><span class="ui-win__st" data-st>승인 대기</span><span class="ui-win__age">6분</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">인</span><span class="ui-win__who">인프라팀</span><span class="ui-win__sub">deploy-scripts · Claude Code</span><span class="ui-win__st is-you" data-st>검사 중</span><span class="ui-win__age">11분</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">데</span><span class="ui-win__who">데이터팀</span><span class="ui-win__sub">etl-jobs · 로컬 에이전트</span><span class="ui-win__st is-done" data-st>실행됨</span><span class="ui-win__age">18분</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">모</span><span class="ui-win__who">모바일팀</span><span class="ui-win__sub">app-ios · Claude Code</span><span class="ui-win__st is-done" data-st>실행됨</span><span class="ui-win__age">24분</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">보</span><span class="ui-win__who">보안팀</span><span class="ui-win__sub">policies · 정책 번들 게시</span><span class="ui-win__st is-done" data-st>실행됨</span><span class="ui-win__age">31분</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="ly-piece ly-piece--note n-card" aria-hidden="true" data-ly-steps="700">
+          <div class="n-card__row"><b>가드레일</b><span class="n-chip" data-step data-step-at="4">차단됨</span></div>
+          <div class="n-line" data-step><i class="warn">!</i><span>요청에 <b>주민등록번호 형식</b></span></div>
+          <div class="n-line" data-step><i>✓</i><span>모델 호출 전에 <b>거부</b></span></div>
+          <div class="n-line" data-step><i>✓</i><span><b>감사 체인</b>에 기록</span></div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="section" id="audit" aria-labelledby="audit-h">
+    <div class="wrap">
+      <div class="grid">
+        <h2 id="audit-h" class="span-5">감사 기록은 서버 밖에서 검증합니다</h2>
+        <p class="span-6 start-7">관리자가 기록을 내보내면, Tether 코드를 쓰지 않는 검증 도구가 해시를 처음부터 다시 계산합니다. 바뀐 이벤트와 잘라 낸 끝은 백업과 SIEM 기준점으로 찾습니다.</p>
+      </div>
+      <div class="ui app fill" role="img" aria-label="감사 이벤트 목록 옆에서 tether-audit-verify가 해시 체인, 백업 기준점, SIEM 기준점을 차례로 확인하고 통과하는 터미널" data-ui-pause-host>
+        <div class="app__pane app__pane--list">
+          <div class="ui ui-panel ui-win" data-ui="window" data-ui-still data-open="새 기록" data-work="확인 중" data-done="기록됨">
+            <div class="ui-win__bar">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-win__crumb">Tether <i>/</i> <b>감사 기록</b></span>
+              <span class="ui-spacer"></span>
+            </div>
+            <div class="ui-win__body">
+              <nav class="ui-win__side" aria-hidden="true">
+                <span class="ui-win__nav is-on">전체</span>
+                <span class="ui-win__nav">모델 호출</span>
+                <span class="ui-win__nav">차단</span>
+                <span class="ui-win__nav">승인</span>
+                <span class="ui-win__nav">킬 스위치</span>
+              </nav>
+              <div class="ui-win__main">
+                <div class="ui-win__cols" aria-hidden="true"><span>주체</span><span>이벤트</span><span>상태</span><span>시각</span></div>
+                <ul class="ui-win__rows">
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">결</span><span class="ui-win__who">결제팀</span><span class="ui-win__sub">모델 호출 · 사내 GPU</span><span class="ui-win__st is-done" data-st>기록됨</span><span class="ui-win__age">14:02</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">인</span><span class="ui-win__who">인프라팀</span><span class="ui-win__sub">가드레일 차단 · 비밀 키 형식</span><span class="ui-win__st is-done" data-st>기록됨</span><span class="ui-win__age">13:58</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">관</span><span class="ui-win__who">관리자</span><span class="ui-win__sub">작업 승인 · etl-jobs</span><span class="ui-win__st is-done" data-st>기록됨</span><span class="ui-win__age">13:51</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">데</span><span class="ui-win__who">데이터팀</span><span class="ui-win__sub">세션 시작 · etl-jobs</span><span class="ui-win__st is-done" data-st>기록됨</span><span class="ui-win__age">13:50</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">모</span><span class="ui-win__who">모바일팀</span><span class="ui-win__sub">모델 호출 · Anthropic</span><span class="ui-win__st is-done" data-st>기록됨</span><span class="ui-win__age">13:44</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">보</span><span class="ui-win__who">보안팀</span><span class="ui-win__sub">정책 번들 게시 · 서명 확인</span><span class="ui-win__st is-done" data-st>기록됨</span><span class="ui-win__age">13:30</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">검</span><span class="ui-win__who">검색팀</span><span class="ui-win__sub">모델 호출 · OpenAI</span><span class="ui-win__st is-done" data-st>기록됨</span><span class="ui-win__age">13:21</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">관</span><span class="ui-win__who">관리자</span><span class="ui-win__sub">본문 조회 · 법적 보존</span><span class="ui-win__st is-done" data-st>기록됨</span><span class="ui-win__age">13:12</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">인</span><span class="ui-win__who">인프라팀</span><span class="ui-win__sub">세션 종료 · deploy-scripts</span><span class="ui-win__st is-done" data-st>기록됨</span><span class="ui-win__age">13:05</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="app__pane app__pane--open" data-ui-loop>
+          <div class="ui ui-panel ui-term" data-ui="terminal-run">
+            <div class="ui-term__head">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-term__title">관리자 Mac</span>
+              <span class="ui-meta">zsh</span>
+              <span class="ui-spacer"></span>
+              <span class="ui-chip ui-chip--plain ui-term__branch">rc11</span>
+            </div>
+            <div class="ui-term__screen" data-term-screen>
+              <div class="ui-term__track" data-term-track>
+                <div class="ui-term__ln ui-term__cmd"><span class="ui-term__cwd">~/<span class="ui-term__up">tether/</span>audit</span><span class="ui-term__sig">$</span><span class="ui-term__typed" data-term-cmd>tether-audit-verify --siem export.jsonl</span></div>
+                <div class="ui-term__ln ui-term__meter" data-term-out data-term-meter><span class="ui-term__bar" style="--p:1"><i></i></span><span class="ui-term__count" data-term-count>4 of 4 checks</span></div>
+                <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">해시 체인 다시 계산</span><span class="ui-term__n">통과</span><span class="ui-term__t"></span></div>
+                <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">순서와 삭제 확인</span><span class="ui-term__n">통과</span><span class="ui-term__t"></span></div>
+                <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">백업 기준점 대조</span><span class="ui-term__n">통과</span><span class="ui-term__t"></span></div>
+                <div class="ui-term__ln ui-term__log" data-term-out data-term-step><svg class="ui-term__tick" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg><span class="ui-term__path">SIEM 기준점 대조</span><span class="ui-term__n">통과</span><span class="ui-term__t"></span></div>
+                <div class="ui-term__ln ui-term__gap" data-term-out aria-hidden="true"></div>
+                <div class="ui-term__ln ui-term__sum" data-term-out><span class="ui-term__key">검사</span><span class="ui-term__val">4개 통과</span><span class="ui-term__dim">(4)</span></div>
+                <div class="ui-term__ln ui-term__sum" data-term-out><span class="ui-term__key">결과</span><span class="ui-term__val">변조 없음</span><span class="ui-term__dim"></span></div>
+                <div class="ui-term__ln ui-term__done" data-term-out data-term-done><span class="ui-term__ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.3 2.4 2.4 4.6-5"/></svg></span><b>OK</b><span class="ui-term__dim">chain intact</span></div>
+                <div class="ui-term__ln ui-term__cmd" data-term-next><span class="ui-term__cwd">~/<span class="ui-term__up">tether/</span>audit</span><span class="ui-term__sig">$</span><span class="ui-term__typed"></span><i class="ui-term__caret" aria-hidden="true"></i></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section statement" id="rule" aria-labelledby="rule-h">
+    <div class="wrap">
+      <div data-moment="liquid-type">
+        <h2 id="rule-h" class="mo-lt__type">에이전트는 샌드박스 안에서만</h2>
+        <p class="rule__text">Tether의 원칙은 하나입니다. AI 에이전트는 관리형 샌드박스 안에서, 정책에 묶이고 회수할 수 있는 세션으로만 모델과 회사 코드, 회사 자격증명에 닿습니다.</p>
+      </div>
+      <ul class="grid rule__facts">
+        <li class="span-4"><b>개발자가 Mac 관리자여도</b>노트북 쪽 통제에 기대지 않고, 서버 쪽 통제 지점에서 막습니다.</li>
+        <li class="span-4"><b>Apple 권한 없이</b>Endpoint Security나 Network Extension이 없어도 됩니다.</li>
+        <li class="span-4"><b>재택 근무 그대로</b>노트북의 GitHub 접근은 막지 않고, 에이전트의 길만 묶습니다.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section g2" id="control" aria-labelledby="control-h">
+    <div class="wrap">
+      <div class="group">
+        <div class="section-head">
+          <h2 id="control-h">통제 지점 네 곳. <span class="muted">에이전트가 반드시 지나가는 길만 막습니다.</span></h2>
+        </div>
+        <div class="grid">
+          <article class="card card--row card--open span-6 m-nolift">
+            <h3>모델 호출을 한 길로 모읍니다</h3>
+            <p>LLM 게이트웨이가 모델로 가는 유일한 길입니다. 세션 토큰과 샌드박스 IP가 맞아야 회사 키로 호출합니다.</p>
+            <div class="panel"><div class="dg" data-diagram data-dg-still><script type="application/json">{"types": ["software", "tech"], "layout": "lanes", "ground": "none", "alt": "샌드박스 안의 Claude Code가 LLM 게이트웨이를 거쳐 Anthropic, OpenAI, 사내 GPU 모델로 갑니다.", "input": {"label": "Claude Code", "icon": "claude", "sub": "샌드박스 안"}, "core": {"label": "LLM 게이트웨이", "icon": "ui:shield"}, "lanes": [{"label": "Anthropic", "icon": "anthropic", "done": true, "sub": "회사 키"}, {"label": "OpenAI", "icon": "openai", "done": true, "sub": "회사 키"}, {"label": "사내 GPU", "icon": "nvidia", "done": true, "sub": "mTLS"}]}</script></div></div>
+          </article>
+          <article class="card card--row card--open span-6 m-nolift">
+            <h3>샌드박스를 정책대로만 만듭니다</h3>
+            <p>gateway 자격은 오케스트레이터만 가집니다. 서명된 정책 번들과 맞지 않으면 샌드박스가 생기지 않습니다.</p>
+            <div class="panel"><div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max: 340px; --ax: max(24px, 50% - 170px); --ay: 40px; --ay-sm: 24px"><div class="ui ui-panel ui-checks" data-ui="checklist" data-ui-still>
+              <div class="ui-checks__head"><div class="ui-title">세션 시작 검사</div><span class="ui-spacer"></span><div class="ui-meta" data-checks-count>5 of 5</div></div>
+              <div class="ui-checks__bar"><i data-checks-bar style="--k:1"></i></div>
+              <ul class="ui-checks__list">
+                <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">사용자 토큰 확인</span></li>
+                <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">레포에 맞는 정책 선택</span></li>
+                <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">번들 서명과 serial 확인</span></li>
+                <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">샌드박스 이름 발급</span></li>
+                <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">레포 클론</span></li>
+              </ul>
+            </div></div></div></div>
+          </article>
+        </div>
+      </div>
+      <div class="grid">
+        <article class="card card--row card--open span-6 m-nolift">
+          <h3>GitHub는 회사 org 경로만 엽니다</h3>
+          <p>샌드박스에서는 GitHub의 회사 org 경로와 읽기 전용 패키지 레지스트리만 열려 있습니다.</p>
+          <div class="panel"><div class="stage stage--fade-b"><div class="at-right to-edge" style="--ax: 32px; --ay: 56px; --ay-sm: 24px"><div class="ui ui-panel ui-toggles" data-ui="toggles" data-ui-still>
+            <div class="ui-head">
+              <svg class="ui-icon ui-toggles__ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13 4v3.6c0 3-2.1 5.4-5 6.6-2.9-1.2-5-3.6-5-6.6V4z"/><path d="m5.8 8 1.6 1.6 3-3.2"/></svg>
+              <div class="ui-title">샌드박스 네트워크 정책</div><span class="ui-spacer"></span><div class="ui-meta" data-tg-count>3 of 5 on</div>
+            </div>
+            <ul class="ui-toggles__list">
+              <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">GitHub 회사 org 경로</span><span class="ui-tg__sub">레포 하나에 묶인 토큰</span></span><button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="GitHub 회사 org 경로"><i></i></button></li>
+              <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">패키지 레지스트리</span><span class="ui-tg__sub">읽기 전용</span></span><button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="패키지 레지스트리"><i></i></button></li>
+              <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">회사 LLM 게이트웨이</span><span class="ui-tg__sub">세션 토큰 필요</span></span><button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="회사 LLM 게이트웨이"><i></i></button></li>
+              <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">모델 서버 직접 접속</span><span class="ui-tg__sub">정책에 넣으면 거부</span></span><button class="ui-switch" type="button" role="switch" aria-checked="false" aria-label="모델 서버 직접 접속"><i></i></button></li>
+              <li class="ui-tg"><span class="ui-tg__text"><span class="ui-tg__label">개인 GitHub 계정</span><span class="ui-tg__sub">org 밖 경로</span></span><button class="ui-switch" type="button" role="switch" aria-checked="false" aria-label="개인 GitHub 계정"><i></i></button></li>
+            </ul>
+          </div></div></div></div>
+        </article>
+        <article class="card card--row card--open span-6 m-nolift">
+          <h3>자격증명을 한 번에 회수합니다</h3>
+          <p>STS와 GitHub 토큰은 세션 범위로만 나갑니다. 킬 스위치 한 번이면 세션과 자격증명이 모두 끊깁니다.</p>
+          <div class="panel"><div class="stage stage--fade-b"><div class="at-rise fit" style="--fit-max: 380px; --ax: 32px; --ay: calc(100% - 180px); --ay-sm: calc(100% - 180px)"><div class="ui ui-notify" data-ui="notify" data-ui-still>
+            <ul class="ui-notify__list" data-notify-list>
+              <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">킬 스위치 실행됨<time>방금</time></span><span class="ui-note__body">인프라팀 세션 2개 종료</span></span></li>
+              <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">GitHub 토큰 폐기<time>방금</time></span><span class="ui-note__body">deploy-scripts 레포 토큰</span></span></li>
+              <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">STS 자격 거부<time>1분</time></span><span class="ui-note__body">세션 태그로 새 요청 차단</span></span></li>
+            </ul>
+          </div></div></div></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="status" aria-labelledby="status-h">
+    <div class="wrap">
+      <div class="grid">
+        <h2 id="status-h" class="span-5">개발 진척 현황. <span class="muted">핵심 기능은 끝났고, 판매 준비 중입니다.</span></h2>
+        <div class="span-6 start-7 s-side">
+          <p>관제 플랫폼은 GPU 서버 한 대에서 돌고 있습니다. 남은 일은 외부 고객사 한 곳에 설치하고 그 보안팀 심사를 통과하는 것입니다.</p>
+          <div class="panel s-panel" data-visual role="img" aria-label="로드맵 17개 중 완료 8개, 일부 남음 2개, 시작 전 7개">
+            <div class="ui ui-panel s-card" aria-hidden="true">
+              <div class="s-card__head"><b>Tether 로드맵</b><span>rc11 · 12월 8일</span></div>
+              <div class="s-bar"><i class="is-done" style="--n: 8"></i><i class="is-part" style="--n: 2"></i><i class="is-todo" style="--n: 7"></i></div>
+              <div class="s-key"><span style="--c: var(--p-accent)">완료 8</span><span style="--c: color-mix(in oklab, var(--p-accent) 35%, var(--p-surface))">일부 남음 2</span><span style="--c: var(--p-surface)">시작 전 7</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="grid s-cols">
+        <div class="span-4 ui ui-panel s-col" data-visual>
+          <div class="s-col__head"><b><img class="s-col__ic" data-icon="ubuntu" src="assets/icons/ubuntu.svg" alt="" width="20" height="20" loading="lazy">단계 A · 고객사 한 곳에 설치</b><span>완료 5 / 7</span></div>
+          <ul class="s-list">
+            <li><span class="s-list__name">설치 프로그램, 오프라인 묶음</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
+            <li><span class="s-list__name">업그레이드, 백업, 복구</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
+            <li><span class="s-list__name">암호화 키 교체</span><span class="s-list__value"><span class="s-state s-state--part">Vault 남음</span></span></li>
+            <li><span class="s-list__name">회사 IdP 로그인(OIDC)</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
+            <li><span class="s-list__name">Claude Code·Codex 경유</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
+            <li><span class="s-list__name">CI 출고 검사</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
+            <li><span class="s-list__name">런처 서명과 공증</span><span class="s-list__value"><span class="s-state s-state--part">공증 남음</span></span></li>
+          </ul>
+        </div>
+        <div class="span-4 ui ui-panel s-col" data-visual>
+          <div class="s-col__head"><b><img class="s-col__ic" data-icon="prometheus" src="assets/icons/prometheus.svg" alt="" width="20" height="20" loading="lazy">단계 B · 고객 보안팀 심사</b><span>완료 3 / 6</span></div>
+          <ul class="s-list">
+            <li><span class="s-list__name">웹 관리 화면</span><span class="s-list__value"><span class="s-state s-state--todo">시작 전</span></span></li>
+            <li><span class="s-list__name">사용량 한도, GPU 대기열</span><span class="s-list__value"><span class="s-state s-state--todo">다음 작업</span></span></li>
+            <li><span class="s-list__name">가드레일 평가 105건</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
+            <li><span class="s-list__name">감사 기록 검증 도구</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
+            <li><span class="s-list__name">지표, 알림 13개, SIEM</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
+            <li><span class="s-list__name">모의해킹, 보안 백서</span><span class="s-list__value"><span class="s-state s-state--todo">시작 전</span></span></li>
+          </ul>
+        </div>
+        <div class="span-4 ui ui-panel s-col" data-visual>
+          <div class="s-col__head"><b><img class="s-col__ic" data-icon="nvidia" src="assets/icons/nvidia.svg" alt="" width="20" height="20" loading="lazy">단계 C · 판매 운영</b><span>완료 0 / 4</span></div>
+          <ul class="s-list">
+            <li><span class="s-list__name">라이선스와 사용자 수</span><span class="s-list__value"><span class="s-state s-state--todo">시작 전</span></span></li>
+            <li><span class="s-list__name">지원 체계, 패치 공지</span><span class="s-list__value"><span class="s-state s-state--todo">시작 전</span></span></li>
+            <li><span class="s-list__name">ISMS-P, SOC 2 자료</span><span class="s-list__value"><span class="s-state s-state--todo">시작 전</span></span></li>
+            <li><span class="s-list__name">OpenShell 의존성 점검</span><span class="s-list__value"><span class="s-state s-state--todo">시작 전</span></span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="history" aria-labelledby="history-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="history-h">커밋 36개의 기록. <span class="muted">2026년 11월 23일 첫 커밋부터.</span></h2>
+      </div>
+      <ol class="grid rail">
+        <li class="span-3">
+          <div class="panel" aria-hidden="true"><div class="r-term"><span><span class="p">$</span> tether claude</span><span class="ok">샌드박스 연결됨</span><span class="p">게이트웨이 경유</span></div></div>
+          <div class="rail__line" aria-hidden="true"></div>
+          <p class="t-label muted">11월 23일</p>
+          <h3 class="t-card">관제 플랫폼 첫 버전</h3>
+          <p>게이트웨이, 정책 컴파일러, 로컬 에이전트, 가중치 서명.</p>
+        </li>
+        <li class="span-3">
+          <div class="panel" aria-hidden="true"><div class="r-term"><span><span class="p">$</span> ./e2e.sh</span><span class="ok">37 passed</span><span class="p">OpenShell 0.1.9</span></div></div>
+          <div class="rail__line" aria-hidden="true"></div>
+          <p class="t-label muted">11월 24일</p>
+          <h3 class="t-card">GPU 서버 1대에서 실가동</h3>
+          <p>개인 인증서, 감사 해시 체인, 자동 롤백 방화벽.</p>
+        </li>
+        <li class="span-3">
+          <div class="panel" aria-hidden="true"><div class="r-term"><span><span class="p">$</span> sudo tether-install</span><span class="ok">doctor 0 failed</span><span class="p">설치 7분</span></div></div>
+          <div class="rail__line" aria-hidden="true"></div>
+          <p class="t-label muted">11월 26일–27일</p>
+          <h3 class="t-card">고객사에 설치하는 제품으로</h3>
+          <p>설치 프로그램, 업그레이드와 복구, OIDC 로그인.</p>
+        </li>
+        <li class="span-3">
+          <div class="panel" aria-hidden="true"><div class="r-term"><span><span class="p">$</span> tether-audit-verify --siem</span><span class="bad">cut off the end</span><span class="p">끝의 3건 삭제 탐지</span></div></div>
+          <div class="rail__line" aria-hidden="true"></div>
+          <p class="t-label muted">12월 8일</p>
+          <h3 class="t-card">보안팀 심사 준비</h3>
+          <p>오프라인 설치, 가드레일 측정, 지표와 SIEM.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section" id="faq" aria-labelledby="faq-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-5">
+          <h2 id="faq-h">자주 받는 질문</h2>
+          <p>설명할 때 가장 많이 나온 질문과, 아직 안 되는 것을 그대로 적었습니다.</p>
+          <div class="panel faq__term" data-visual role="img" aria-label="직원 터미널: tether login으로 회사 계정에 로그인하고 tether claude로 샌드박스 안의 Claude Code에 연결">
+            <div class="r-term" aria-hidden="true"><span><span class="p">$</span> tether login</span><span class="ok">회사 Google 계정으로 로그인됨</span><span><span class="p">$</span> tether claude</span><span class="ok">샌드박스 연결됨</span><span class="p">모델 호출은 LLM 게이트웨이 경유</span></div>
+          </div>
+        </div>
+        <div class="span-6 start-7 faq">
+          <div class="faq__item"><h3>직원 노트북에는 무엇을 설치하나요?</h3><p>터미널 도구 tether 하나입니다. 세션 토큰과 회사 자격증명은 노트북에 남지 않고, 에이전트는 서버의 샌드박스에서 돕니다.</p></div>
+          <div class="faq__item"><h3>인터넷이 없는 서버에도 설치되나요?</h3><p>네. 서명된 오프라인 묶음으로 설치를 시험했습니다. 다만 작업 실행에는 GitHub가 필요해서 사내 Git 서버 지원이 남아 있습니다.</p></div>
+          <div class="faq__item"><h3>가드레일이 민감정보를 다 잡나요?</h3><p>아닙니다. 규칙이 다루는 46건은 모두 잡지만, 알려진 회피 수법은 16건 중 8건만 잡습니다. 측정 결과는 릴리스마다 공개합니다.</p></div>
+          <div class="faq__item"><h3>노트북의 개인 Claude Code도 막나요?</h3><p>MDM 설정으로 회사 게이트웨이에 고정하지만, 로컬 관리자는 지울 수 있습니다. 그래서 핵심 보장은 서버 쪽에만 둡니다.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing footer--dark ground-inverse" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">로드맵 17개 중 8개 완료</h2>
+        <p>2026년 12월 8일 rc11 기준. 깨끗한 VM 설치 시험과 e2e 모두 실패 0건입니다.</p>
+      </div>
+      <a class="btn btn--primary btn--xl btn--wide" href="#status">진척 현황 보기<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="footer__mark" href="#top">Tether</a>
+          <p class="footer__lede">회사 서버에 설치하는 AI 코딩 에이전트 관제 플랫폼.</p>
+        </div>
+        <div class="span-2 start-9 footer__col"><h3>제품</h3><ul><li><a href="#audit">감사 검증</a></li><li><a href="#control">통제 지점</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>기록</h3><ul><li><a href="#history">개발 기록</a></li><li><a href="#faq">질문</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 Tether · Apache License 2.0</span>
+        <span>제품 이름과 로고는 각 소유자의 상표입니다.</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+<script type="module" src="assets/diagrams/mount.js"></script>
+</body>
+</html>
