@@ -43,6 +43,9 @@ services:
       IDENTITY_PROXY_ADDRESSES: 172.30.0.20/32      # tls-front only
       OIDC_ISSUER: ${OIDC_ISSUER:-}
       OIDC_AUDIENCE: ${OIDC_CLIENT_ID:-}            # ID tokens are issued to the sign-in app
+      # The web console's device sign-in (POST /v1/auth/device/*): the same app and scope as the tether CLI.
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_SCOPE: ${OIDC_SCOPE:-openid email profile}
       OIDC_HOSTED_DOMAINS: ${OIDC_HOSTED_DOMAINS:-}
       OIDC_GROUPS_CLAIM: ${OIDC_GROUPS_CLAIM:-groups}
       ADMIN_GROUPS: ${ADMIN_GROUPS:-tether-admins}

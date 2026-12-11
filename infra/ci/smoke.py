@@ -90,6 +90,17 @@ def main():
     status, chain = call("GET", f"{POLICY_API}/v1/admin/audit/chain", ADMIN)
     check("audit: hash chain verifies", status == 200 and chain.get("ok") is True, f"{status} {chain}")
 
+    # Web admin console (ADR 0002, B1): its page with a strict content policy, and the overview it opens on.
+    try:
+        with urllib.request.urlopen(f"{POLICY_API}/admin/", timeout=15) as r:
+            page, csp = r.read().decode(), r.headers.get("Content-Security-Policy", "")
+    except (urllib.error.URLError, OSError) as e:
+        page, csp = str(e), ""
+    check("console: page served with a strict content policy",
+          "console.js" in page and "script-src 'self'" in csp and "unsafe-inline" not in csp, f"{csp} {page[:120]}")
+    status, o = call("GET", f"{POLICY_API}/v1/admin/overview", ADMIN)
+    check("console: overview for administrators", status == 200 and o.get("sessions_active", 0) >= 1 and o.get("bundle"), f"{status} {o}")
+
     # Prometheus metrics (ADR 0002, B5): counters fed by the events above, the startup chain check.
     try:
         req = urllib.request.Request(f"{POLICY_API}/v1/metrics", headers={"Authorization": "Bearer dev-siem-token"})

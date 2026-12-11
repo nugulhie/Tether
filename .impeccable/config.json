@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "services/policy-api/app/console/index.html"
+        ],
+        "createdAt": "2026-12-11T09:07:35.390Z",
+        "reason": "Claude: .panel wraps full-bleed tables like the catalog's app window; table cells carry their own 20px side inset, checked in browser screenshots"
+      }
+    ]
+  }
+}

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#eef0f3">
+<title>Tether 관리</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="console.css">
+<script src="console.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <a class="logo" href="#overview"><span class="mark" aria-hidden="true">T</span>Tether</a>
+  <span class="crumb" id="crumb" hidden><i>/</i> <b id="crumb-page">개요</b></span>
+  <span class="spacer"></span>
+  <span class="who" id="who" hidden><span class="avatar" id="me-avatar" aria-hidden="true"></span><span id="me"></span></span>
+  <button id="logout" class="btn btn--ghost btn--sm" hidden>로그아웃</button>
+</header>
+
+<div class="shell">
+  <nav class="side" id="nav" aria-label="관리 메뉴" hidden>
+    <a href="#overview"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg>개요</a>
+    <a href="#jobs"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 9h3l1 1.5h3l1-1.5h3"/><path d="M2.5 9 4 3.5h8L13.5 9v3.5h-11z"/></svg>작업 승인<em id="count-jobs"></em></a>
+    <a href="#sessions"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>세션·긴급 차단<em id="count-sessions"></em></a>
+    <span class="side__label">기록</span>
+    <a href="#audit"><span class="hash" aria-hidden="true">#</span>감사 기록</a>
+    <a href="#usage"><span class="hash" aria-hidden="true">#</span>사용량</a>
+  </nav>
+
+  <main>
+    <p id="flash" class="flash" role="status" hidden></p>
+
+    <section id="login" class="view login" hidden>
+      <div class="panel login__panel">
+        <span class="mark mark--lg" aria-hidden="true">T</span>
+        <h1>관리자 로그인</h1>
+        <p id="login-text" class="muted">로그인 방식을 확인하는 중입니다.</p>
+        <div id="login-device" hidden>
+          <p>아래 주소를 열고 코드를 입력하세요. 로그인이 끝나면 이 화면이 저절로 넘어갑니다.</p>
+          <p class="code" id="device-code"></p>
+          <p><a id="device-link" class="link" target="_blank" rel="noopener noreferrer"></a></p>
+        </div>
+        <form id="login-dev" class="stack" hidden>
+          <label for="dev-token">개발 모드 토큰</label>
+          <input id="dev-token" autocomplete="off" placeholder="dev:이름:tether-admins">
+          <button type="submit" class="btn">로그인</button>
+        </form>
+        <button id="login-start" class="btn" hidden>로그인 시작</button>
+      </div>
+    </section>
+
+    <section id="overview" class="view" hidden>
+      <h1>개요</h1>
+      <div class="tiles" id="tiles"></div>
+      <div class="grid2">
+        <div class="panel pad"><h2>감사 기록 체인</h2><p id="chain"></p><button id="chain-check" class="btn btn--ghost btn--sm">지금 검증</button></div>
+        <div class="panel pad"><h2>적용 중인 정책</h2><p id="bundle" class="muted"></p><ul id="policies" class="plain"></ul></div>
+      </div>
+      <div class="panel">
+        <div class="panel__head"><h2>가드레일 긴급 해제</h2></div>
+        <p class="empty" id="bypass-empty">열려 있는 긴급 해제가 없습니다.</p>
+        <table id="bypasses" hidden><thead><tr><th>범위</th><th>대상</th><th>이유</th><th>연 사람</th><th>끝나는 시각</th><th></th></tr></thead><tbody></tbody></table>
+      </div>
+    </section>
+
+    <section id="jobs" class="view" hidden>
+      <h1>작업 승인</h1>
+      <p class="muted lead">로컬 에이전트 작업은 요청한 사람이 아닌 관리자가 승인해야 실행됩니다.</p>
+      <div class="filters"><label>상태 <select id="job-status"><option value="pending">승인 대기</option><option value="approved">승인됨</option><option value="rejected">거절됨</option><option value="disabled">중지됨</option><option value="">전체</option></select></label></div>
+      <div id="job-list"></div>
+    </section>
+
+    <section id="sessions" class="view" hidden>
+      <h1>세션·긴급 차단</h1>
+      <div class="panel pad danger-zone">
+        <h2>긴급 차단</h2>
+        <p class="muted">세션 토큰을 끊고, 터미널을 닫고, 샌드박스를 지우고, 이미 발급한 자격증명을 회수합니다.</p>
+        <form id="revoke-form" class="row">
+          <select id="revoke-kind" aria-label="차단 대상 종류"><option value="user_id">사람</option><option value="session_id">세션</option><option value="job_id">작업</option><option value="all">모든 세션</option></select>
+          <input id="revoke-target" aria-label="차단 대상" placeholder="대상 (사람 이름, 세션 id, 작업 id)" autocomplete="off">
+          <input id="revoke-reason" aria-label="차단 이유" placeholder="이유 (감사 기록에 남습니다)" required maxlength="500" autocomplete="off">
+          <button type="submit" class="btn btn--danger">차단</button>
+        </form>
+      </div>
+      <div class="filters"><label>사람 <input id="session-user" placeholder="전체" autocomplete="off"></label><button id="session-refresh" class="btn btn--ghost">새로 고침</button></div>
+      <div class="panel">
+        <p class="empty" id="session-empty" hidden>진행 중인 세션이 없습니다.</p>
+        <table id="session-table" hidden><thead><tr><th>사람</th><th>에이전트</th><th>저장소</th><th>정책</th><th>시작</th><th>만료</th><th></th></tr></thead><tbody></tbody></table>
+      </div>
+    </section>
+
+    <section id="audit" class="view" hidden>
+      <h1>감사 기록</h1>
+      <div class="filters">
+        <label>종류 <input id="audit-type" placeholder="예: llm.denied" autocomplete="off" list="event-types"></label>
+        <label>사람 <input id="audit-user" placeholder="전체" autocomplete="off"></label>
+        <button id="audit-search" class="btn btn--ghost">찾기</button>
+      </div>
+      <datalist id="event-types">
+        <option value="session.create"><option value="session.revoke"><option value="llm.request"><option value="llm.denied">
+        <option value="guardrail.block"><option value="guardrail.bypass.start"><option value="agent.job.approve"><option value="audit.content.read"><option value="auth.token.issue">
+      </datalist>
+      <div class="panel">
+        <table id="audit-table"><thead><tr><th class="num">id</th><th>시각</th><th>종류</th><th>사람</th><th>결과</th><th>내용</th></tr></thead><tbody></tbody></table>
+      </div>
+      <button id="audit-more" class="btn btn--ghost" hidden>더 보기</button>
+    </section>
+
+    <section id="usage" class="view" hidden>
+      <h1>사용량</h1>
+      <div class="filters"><label>날짜 <input type="date" id="usage-day"></label><span class="muted" id="usage-tz"></span></div>
+      <div class="panel">
+        <p class="empty" id="usage-empty" hidden>이 날은 모델 요청이 없습니다.</p>
+        <table id="usage-table" hidden><thead><tr><th>사람</th><th class="num">요청</th><th class="num">토큰</th><th>공급자별 (요청 / 토큰)</th></tr></thead><tbody></tbody></table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="confirm">
+  <form method="dialog">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-text" class="muted"></p>
+    <label for="confirm-reason">이유 (감사 기록에 남습니다)</label>
+    <input id="confirm-reason" maxlength="500" autocomplete="off">
+    <div class="row end"><button value="cancel" class="btn btn--ghost">취소</button><button value="ok" id="confirm-ok" class="btn">확인</button></div>
+  </form>
+</dialog>
+</body>
+</html>

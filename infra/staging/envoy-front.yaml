@@ -9,6 +9,7 @@
 #                         header only from this proxy's address, IDENTITY_PROXY_ADDRESSES)
 #       /v1/launch, /v1/attach (WebSocket), /v1/jobs/, /v1/admin/revoke -> orchestrator (device = serial)
 #       other /v1/... -> Policy API (admin API: jobs, holds, bypass, audit)
+#       /admin/ -> Policy API (web admin console; / redirects there)
 # Certificates: infra/staging/60-tls.sh (front.crt SAN host.openshell.internal, 127.0.0.1, server IP).
 admin:
   address: {socket_address: {address: 127.0.0.1, port_value: 9901}}
@@ -110,6 +111,11 @@ static_resources:
                 route: {cluster: orchestrator, timeout: 600s}
               - match: {prefix: /v1/}
                 route: {cluster: policy_api, timeout: 60s}
+              # Web admin console (ADR 0002, B1): static files from the Policy API; it calls the routes above.
+              - match: {path: /}
+                redirect: {path_redirect: /admin/}
+              - match: {prefix: /admin}
+                route: {cluster: policy_api, timeout: 30s}
               - match: {prefix: /}
                 direct_response: {status: 404}
           http_filters:

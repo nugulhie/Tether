@@ -17,8 +17,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, delete, exists, func, or_, select, update
 from policy_compiler import PolicyError, compile_policy, policy_hash, static_part
 from policy_compiler import bundle as bundles
-from . import audit_chain, content_keys, metrics, ocsf, usage
+from . import audit_chain, content_keys, metrics, ocsf, usage, webauth
 from .auth import Principal, SESSION_TOKEN_PREFIX, bearer, client_identity, env, hash_token, is_admin, issue_user_token, new_session_token, service_principal, verified_device, verify_user_token
+import jwt
 from .db import Session, migrate
 from .models import AgentJob, AgentJobRun, AgentSession, AuditEvent, ContentHold, GuardrailBypass, LlmContent, LlmUsageDaily, Policy, PolicyBundle, SessionToken, now
 
@@ -1032,3 +1033,119 @@ def sandbox_authorization(name:str,p:Principal=Depends(require("service",service
             return {"authorized":True,"sandbox_name":name,"session_id":s.id,"user_id":s.user_id,"policy_id":pol.id,"policy_version":pol.version,
                     "policy_hash":s.policy_hash,"openshell_policy":compiled,"providers":sandbox_providers(name,pol.document),"expires_at":utc(t.expires_at).isoformat()}
     raise HTTPException(404,"no active session was issued this sandbox")
+
+# --- web admin console (ADR 0002, B1) -----------------------------------------------
+# The console (app/console/) is static: it calls the same admin API as the CLI with the person's own bearer
+# token, so it can do nothing the person could not. Served at /admin/ on the people listener only.
+
+class DeviceTokenReq(BaseModel):
+    device_code:str=Field(min_length=1,max_length=2048)
+
+@app.get("/v1/auth/config")
+def auth_config():
+    """How the console signs in: oidc (device sign-in), mtls (the browser's certificate) or dev."""
+    return {"mode":env("AUTH_MODE","oidc"),"version":env("TETHER_VERSION","unknown")}
+
+@app.post("/v1/auth/device/start")
+def device_start():
+    if env("AUTH_MODE","oidc")!="oidc": raise HTTPException(404,"not available in this authentication mode")
+    return webauth.start()
+
+@app.post("/v1/auth/device/token")
+def device_token(req:DeviceTokenReq,request:Request):
+    """Finish a device sign-in: the IdP's ID token, checked like every other call (organization, verified e-mail)."""
+    if env("AUTH_MODE","oidc")!="oidc": raise HTTPException(404,"not available in this authentication mode")
+    t=webauth.exchange(req.device_code)
+    user,groups=verify_user_token(t["id_token"])
+    device=verified_device(request)
+    p=Principal(kind="user",user_id=user,groups=groups,device_id=device,device_verified=device is not None)
+    claims=jwt.decode(t["id_token"],options={"verify_signature":False})  # already verified above
+    with Session() as db:
+        record(db,"auth.token.issue",p,source="policy-api",data={"method":"device","client":"web-console","expires_at":claims.get("exp")})
+        db.commit()
+    return {"token":t["id_token"],"expires_at":claims.get("exp"),"user_id":user,"admin":is_admin(p)}
+
+@app.get("/v1/auth/whoami")
+def whoami(p:Principal=Depends(require("user"))):
+    return {"user_id":p.user_id,"groups":list(p.groups),"admin":is_admin(p),"device_verified":p.device_verified}
+
+@app.get("/v1/admin/overview")
+def admin_overview(p:Principal=Depends(require("admin"))):
+    """What the console's first screen shows: open work, things in force, and the audit chain."""
+    t=now()
+    with Session() as db:
+        b=db.scalar(select(PolicyBundle).order_by(PolicyBundle.serial.desc()).limit(1))
+        active=[{"id":x.id,"version":x.version,"priority":x.priority,"description":(x.document or {}).get("description")}
+                for x in db.scalars(select(Policy).where(Policy.active.is_(True)).order_by(Policy.priority.desc()))]
+        out={"version":env("TETHER_VERSION","unknown"),
+             "sessions_active":db.scalar(select(func.count()).select_from(SessionToken).where(SessionToken.expires_at>t)),
+             "jobs_pending":db.scalar(select(func.count()).select_from(AgentJob).where(AgentJob.status=="pending")),
+             "bypasses":[bypass_view(x) for x in open_bypasses(db)],
+             "holds_open":db.scalar(select(func.count()).select_from(ContentHold).where(ContentHold.released_at.is_(None))),
+             "bundle":{"serial":b.serial,"git_commit":b.git_commit,"signed":b.signed,"key_id":b.key_id,"loaded_at":utc(b.loaded_at).isoformat()} if b else None,
+             "policies":active,
+             # Verified at startup and every AUDIT_ANCHOR_INTERVAL; GET /v1/admin/audit/chain checks it now.
+             "audit_chain":{k:metrics.chain.get(k) for k in ("ok","checked","events")},
+             "usage_today":usage.today(),"usage_timezone":str(usage.zone())}
+        db.commit()  # records bypass expiries noticed by open_bypasses
+    return out
+
+@app.get("/v1/admin/sessions")
+def admin_sessions(user_id:str|None=Query(default=None,max_length=128),limit:int=Query(default=200,ge=1,le=1000),
+                   p:Principal=Depends(require("admin"))):
+    """Agent sessions whose token has not expired (not revoked), newest first."""
+    with Session() as db:
+        q=(select(AgentSession,SessionToken).join(SessionToken,SessionToken.session_id==AgentSession.id)
+           .where(SessionToken.expires_at>now()).order_by(AgentSession.created_at.desc()).limit(limit))
+        if user_id: q=q.where(AgentSession.user_id==user_id)
+        return {"sessions":[{"session_id":s.id,"user_id":s.user_id,"device_id":s.device_id,"agent":s.agent,"repo":s.repo,
+                             "environment":s.environment,"policy":f"{s.policy_id}@{s.policy_version}","sandbox_name":s.sandbox_name,
+                             "job_id":s.job_id,"created_at":utc(s.created_at).isoformat(),"expires_at":utc(t.expires_at).isoformat(),
+                             "device_verified":t.device_verified} for s,t in db.execute(q)]}
+
+@app.get("/v1/admin/audit/events")
+def admin_audit_events(before_id:int|None=Query(default=None,ge=1),limit:int=Query(default=100,ge=1,le=500),
+                       event_type:str|None=Query(default=None,max_length=128),user_id:str|None=Query(default=None,max_length=128),
+                       p:Principal=Depends(require("admin"))):
+    """Audit events newest first, for reading (the SIEM pulls oldest first from GET /v1/audit/events)."""
+    with Session() as db:
+        q=select(AuditEvent).order_by(AuditEvent.id.desc()).limit(limit)
+        if before_id: q=q.where(AuditEvent.id<before_id)
+        if event_type: q=q.where(AuditEvent.event_type==event_type)
+        rows=db.scalars(q).all()
+        # Paging follows the unfiltered page, so a page with no match for user_id still leads to the next.
+        next_before=rows[-1].id if len(rows)==limit else None
+        if user_id:
+            # The actor lives in the OCSF payload; filtered here (the console asks for a page at a time).
+            rows=[r for r in rows if ((r.payload.get("actor") or {}).get("user") or {}).get("uid")==user_id]
+        return {"events":[{"id":r.id,"event_type":r.event_type,"time":utc(r.created_at).isoformat(),"hash":r.hash,
+                           "user_id":((r.payload.get("actor") or {}).get("user") or {}).get("uid"),
+                           "session_id":((r.payload.get("actor") or {}).get("session") or {}).get("uid"),
+                           "success":r.payload.get("status_id")==1,"message":r.payload.get("message"),
+                           "data":r.payload.get("unmapped") or {}} for r in rows],
+                "next_before_id":next_before}
+
+CONSOLE_DIR=Path(__file__).parent/"console"
+CONSOLE_FILES={"index.html":"text/html; charset=utf-8","console.js":"text/javascript; charset=utf-8","console.css":"text/css; charset=utf-8",
+               "fonts.css":"text/css; charset=utf-8","favicon.svg":"image/svg+xml"}
+# The catalog's typefaces (OFL), one file per character range; listed once so only these names are ever read.
+CONSOLE_FONTS={p.name for p in (CONSOLE_DIR/"fonts").glob("*.woff2")}
+CONSOLE_HEADERS={
+    # Only the console's own files, nothing inline, never framed: an injected script has nowhere to come from.
+    "Content-Security-Policy":"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+                              "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","Cache-Control":"no-store","X-Frame-Options":"DENY"}
+
+@app.get("/admin",include_in_schema=False)
+def console_root():
+    return Response(status_code=308,headers={"Location":"/admin/"})
+
+@app.get("/admin/{name:path}",include_in_schema=False)
+def console_file(name:str):
+    name=name or "index.html"
+    if name.startswith("fonts/") and name[6:] in CONSOLE_FONTS:
+        # Named by content hash, so a browser keeps them.
+        return Response((CONSOLE_DIR/name).read_bytes(),media_type="font/woff2",
+                        headers={**CONSOLE_HEADERS,"Cache-Control":"public, max-age=31536000, immutable"})
+    if name not in CONSOLE_FILES: raise HTTPException(404,"not found")
+    return Response((CONSOLE_DIR/name).read_bytes(),media_type=CONSOLE_FILES[name],headers=CONSOLE_HEADERS)

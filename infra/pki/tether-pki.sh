@@ -12,6 +12,8 @@
 #   tether-pki.sh user <name> [days]               person certificate -> $TETHER_PKI/users/<name>/, a folder to hand
 #                                                  over whole: cert.pem, key.pem, service-ca.crt and, when TETHER_SERVER
 #                                                  is set (and optionally TETHER_MODEL), tether.json; then `tether setup <folder>`
+#   tether-pki.sh browser <name>                   the person's certificate as users/<name>/browser.p12 for a web browser
+#                                                  (the web admin console); prints the one-time import password
 #   tether-pki.sh revoke <name>                    revoke a person's certificate (then push the CRL: 60-tls.sh)
 #   tether-pki.sh crl                              print the user CA's current CRL (valid 365 days; 60-tls.sh re-pushes it)
 #   tether-pki.sh ca                               print the service CA certificate
@@ -68,6 +70,15 @@ case ${1:-} in
     fi
     echo "$d (valid $days days): give the whole folder to $name over a private channel; they run: tether setup <folder>"
     [ -e "$d/tether.json" ] || echo "  no tether.json: set TETHER_SERVER (e.g. https://192.168.1.27) or they pass --server to tether setup" ;;
+  browser)
+    # Browsers import PKCS#12, not PEM. SHA1/3DES protection because the macOS keychain does not read OpenSSL 3's
+    # default (AES, PBKDF2) on every version; the file is only as safe as the password, which is printed once here.
+    name=${2:?name}; d="$PKI/users/$name"; [ -e "$d/cert.pem" ] || die "no certificate for $name (tether-pki.sh user $name first)"
+    pass=$("$OPENSSL" rand -base64 18 | tr -d '/+=' | cut -c1-20)
+    ( umask 077; "$OPENSSL" pkcs12 -export -inkey "$d/key.pem" -in "$d/cert.pem" -name "Tether $name" \
+        -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -passout "pass:$pass" -out "$d/browser.p12" )
+    echo "$d/browser.p12: import it into the person's browser or keychain with the password $pass"
+    echo "  the browser must also trust $d/service-ca.crt (the server's certificate authority)" ;;
   revoke)
     name=${2:?name}; d="$PKI/users/$name"; [ -e "$d/cert.pem" ] || die "no certificate for $name"
     serial=$("$OPENSSL" x509 -in "$d/cert.pem" -noout -serial | cut -d= -f2)
@@ -85,5 +96,5 @@ case ${1:-} in
     echo 01 > "$work/crlnumber"
     "$OPENSSL" ca -gencrl -config "$work/ca.cnf" -keyfile "$PKI/user-ca.key" -cert "$PKI/user-ca.crt" -out /dev/stdout 2>/dev/null ;;
   ca) cat "$PKI/service-ca.crt" ;;
-  *) sed -n '2,15p' "$0"; exit 2 ;;
+  *) sed -n '2,20p' "$0"; exit 2 ;;
 esac

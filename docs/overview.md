@@ -70,7 +70,7 @@ Claude Code와 Codex 같은 AI 코딩 에이전트를 회사 통제 안에서만
 | 구성요소 | 경로 | 역할 | 상태 |
 |---|---|---|---|
 | **런처** | `agent-launcher/` | OIDC 로그인(device flow) 또는 SSO가 없으면 개인 인증서 로그인(토큰 자동 갱신), 실행 요청, WebSocket 터미널, `tether job`(요청·승인·실행·결과 조회), `tether setup`(관리자가 준 인증서 폴더 설치). MDM 관리 설정 우선. macOS 서명/패키징 스크립트 | 구현, 테스트 46 |
-| **Policy API** | `services/policy-api/` | 아래 표 참고 | 구현, 테스트 250 |
+| **Policy API** | `services/policy-api/` | 아래 표 참고 | 구현, 테스트 271 |
 | **정책 컴파일러** | `services/policy-compiler/` | 회사 정책을 OpenShell 정책으로 변환, 검증, 번들 서명(Ed25519) CLI. 호스트 별칭·IP·플랫폼 호스트 허용 거부 | 구현, 테스트 110 |
 | **샌드박스 오케스트레이터** | `services/sandbox-orchestrator/` | gateway 자격 유일 보유. 세션, 자격증명, provider, 샌드박스 생성, 레포 클론, 터미널 중계, 킬 스위치. 관리자가 승인한 로컬 에이전트 job 실행(사람·스케줄), 지시문은 파일로 전달, 실행 결과(답변·로그 끝·저장소 패치)를 샌드박스 삭제 전에 Policy API로 | 구현, 테스트 38 |
 | **Gateway Interceptor** | `services/gateway-interceptor/` | OpenShell gRPC 확장. 발급된 이름과 정책만 허용, 정책 확대와 우회 경로 차단, 회사 프로필 공급 | 구현, 테스트 92 |
@@ -87,13 +87,14 @@ Claude Code와 Codex 같은 AI 코딩 에이전트를 회사 통제 안에서만
 | **GitHub 동기화** | `infra/github/` | Enterprise Cloud IP allow list 동기화. 노트북 GitHub 접근을 막지 않기로 해서 지금은 쓰지 않음(보관) | 구현, 테스트 7 |
 | **로컬 스택** | `infra/docker-compose.yml` | postgres와 서비스 6개(개발 모드) | 동작 확인 |
 | **단일 서버 운영(온프레미스)** | `infra/staging/`, `infra/pki/` | GPU 서버 한 대에 전부: OpenShell gateway, 컨트롤 플레인, TLS 앞단(샌드박스용·직원용), Ollama 앞 mTLS 프록시. 사내 CA와 정책 서명 키는 관리자 Mac에. 개인 인증서, 서명된 정책 발행, Mac으로 당겨 오는 백업, 자동 롤백 방화벽 | 실서버(OpenShell 0.1.9)에서 e2e 37개(실제 job 실행과 결과·패치 조회, 다른 사람 조회 거부, Claude Code·Codex의 게이트웨이 경유 포함). 방화벽 적용(비영구) |
-| **출고 검사(CI)** | `.github/workflows/release-gate.yml`, `infra/ci/` | 실제 Postgres에서 마이그레이션과 모델 일치·되돌리기, 이미지 빌드, 빌드한 이미지끼리 붙는지(`make smoke`). 기준은 [release.md](release.md) | 구현, 로컬 smoke 13개 |
+| **출고 검사(CI)** | `.github/workflows/release-gate.yml`, `infra/ci/` | 실제 Postgres에서 마이그레이션과 모델 일치·되돌리기, 이미지 빌드, 빌드한 이미지끼리 붙는지(`make smoke`). 기준은 [release.md](release.md) | 구현, 로컬 smoke 15개 |
 
 **Policy API가 하는 일**
 - OIDC 인증 또는 개인 인증서 인증(`AUTH_MODE=mtls`: 앞단 mTLS 프록시가 확인한 인증서를 1시간 토큰으로 교환), 세션 생성(오케스트레이터 전용), 권한 판정
 - 감사 로그 해시 체인(변조·삭제 탐지, `python -m app.audit_chain`), 관리자 1인 조직용 자기 승인(`SINGLE_ADMIN_APPROVAL`, 기록에 `self_approved`)
 - 정책 번들 게시, 정책 선택, 감사 로그(OCSF)
 - 킬 스위치, SIEM용 조회 API
+- 웹 관리 화면(`/admin/`, [운영 문서](operations.md) 10절): 개요, 작업 승인, 세션·긴급 차단, 감사 기록, 사용량. OIDC는 Policy API가 대신 진행하는 device flow 로그인, 인증서 방식은 브라우저의 개인 인증서
 - 로컬 에이전트 job: 요청 → 관리자 승인 → 실행, 실행 결과(답변·로그 끝·패치)를 암호화해 보관하고 job 주인(과 관리자)만 조회(`GET /v1/agent/jobs/{id}/runs/...`, 조회도 감사). 본문 보존 기간과 법적 보존을 그대로 따름
 - interceptor와 LLM 게이트웨이용 조회 API, Alembic 마이그레이션 14개(0005에서 기기 테이블 삭제, 0012 내용 키 id, 0013 NOT NULL 정합, 0014 사람별 일일 사용량)
 - 사람별 일일 모델 사용량: 게이트웨이의 요청 예약(`POST /v1/llm/usage/reserve`, 정책 `llm.daily_limits`), 끝난 요청의 토큰 합산, 관리자 조회(`GET /v1/admin/llm/usage`, `tether-admin usage`)와 본인 조회(`GET /v1/llm/usage`)
@@ -277,14 +278,14 @@ sequenceDiagram
 
 | 구분 | 내용 |
 |---|---|
-| 단위·통합 테스트 | `make test`: Python 807개(컴파일러 110, Policy API 250, Broker 28, LLM Gateway 94, Orchestrator 38, Interceptor 92, GitHub 동기화 7, 런처 46, MDM 생성기 6, 로컬 에이전트 24, GPU 네트워크 71, 서명 41) |
+| 단위·통합 테스트 | `make test`: Python 828개(컴파일러 110, Policy API 271, Broker 28, LLM Gateway 94, Orchestrator 38, Interceptor 92, GitHub 동기화 7, 런처 46, MDM 생성기 6, 로컬 에이전트 24, GPU 네트워크 71, 서명 41) |
 | 실제 프로세스 E2E | 실제 TTY 런처 → WebSocket → 서버 PTY → (가짜) OpenShell exec, 입력 중계와 종료 코드 |
 | 컨테이너 E2E | 마이그레이션(기존 볼륨, 0001→0005), 오케스트레이터 전용 세션, LLM 게이트웨이(개인 토큰과 미허용 모델 거부, Anthropic까지 중계), interceptor gRPC 공격 시나리오, 킬 스위치, SIEM 조회 |
 | GPU 경계 E2E | Docker에서 생성한 envoy 설정과 nftables 적용 후 `verify.py`: 샌드박스 쪽 6/6, gateway 쪽 9/9 통과. `sshd -T`로 GPU 호스트·bastion 설정 확인 |
 | 빌드 | 로컬 에이전트 이미지(arm64)와 가짜 gateway 대상 실행, Docker 이미지 6종, 런처 PyInstaller(ad-hoc 서명)와 pkg, MDM 프로필 형식 검사(`plutil`) |
 
 | 실서버 E2E | 시범 서버(OpenShell 0.1.9, `infra/staging/50-e2e.py`) 37개: 승인되지 않은 이미지 거부, 샌드박스 권한·파일·네트워크 제한, 정책 확대 거부, 긴급 차단, 로컬 모델 job 실행과 결과, Claude Code·Codex의 게이트웨이 경유 |
-| 출고 검사 | Postgres 스키마 검사(마이그레이션 = 모델, 되돌리기), 이미지 빌드, compose smoke 13개([release.md](release.md)) |
+| 출고 검사 | Postgres 스키마 검사(마이그레이션 = 모델, 되돌리기), 이미지 빌드, compose smoke 15개([release.md](release.md)) |
 
 **검증하지 못한 부분** (실제 환경이 필요함)
 - 외부 모델 실제 응답: 서버에 회사 API 키(`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`)를 넣은 뒤
