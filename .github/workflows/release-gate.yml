@@ -3,7 +3,8 @@
 #   images  - every image builds, sandbox images included
 #   smoke   - the control plane as built images, in development mode, talking to each other (infra/ci/smoke.py)
 #   alerts  - the Prometheus alert rules shipped to customers (infra/monitoring/) pass promtool's unit tests
-# Make "schema", "images", "smoke" and "alerts" required status checks on main next to "test".
+#   locks   - every service's requirements.lock matches its pyproject.toml (infra/deps/lock.sh changes nothing)
+# Make "schema", "images", "smoke", "alerts" and "locks" required status checks on main next to "test".
 name: release-gate
 on:
   pull_request:
@@ -35,6 +36,18 @@ jobs:
         run: >
           uv run -q --no-project --python 3.13 --with-editable ../policy-compiler --with fastapi --with sqlalchemy
           --with alembic --with pydantic --with 'PyJWT[crypto]' --with 'psycopg[binary]' python -W ignore -m app.schema_check
+
+  locks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Service images install exactly the locked, hash-checked dependencies
+        run: |
+          bash infra/deps/lock.sh
+          git diff --exit-code -- 'services/*/requirements.lock' \
+            || { echo "::error::a pyproject.toml changed without its requirements.lock: run bash infra/deps/lock.sh"; exit 1; }
 
   images:
     runs-on: ubuntu-latest

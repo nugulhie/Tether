@@ -9,6 +9,9 @@ launcher:
 	python3 -m venv agent-launcher/.venv && agent-launcher/.venv/bin/pip install -e agent-launcher
 policy-validate:
 	cd services/policy-compiler && uv run -q --python 3.13 --with-editable . tether-policy validate ../../policies
+# Service images install only requirements.lock (hash-checked); run after changing a pyproject.toml's dependencies.
+lock:
+	bash infra/deps/lock.sh
 gen:
 	cd services/gateway-interceptor && mkdir -p interceptor/gen && uv run -q --no-project --python 3.13 --with grpcio-tools python -m grpc_tools.protoc -Iproto --python_out=interceptor/gen --grpc_python_out=interceptor/gen proto/*.proto
 test: gen

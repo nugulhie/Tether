@@ -22,9 +22,20 @@ OPENSHELL_URL=https://github.com/ai-openshell/openshell/releases/download/v${OPE
 OPENSHELL_SUPERVISOR=ghcr.io/nvidia/openshell/supervisor:${OPENSHELL_VERSION}
 OPENSHELL_RUNTIME=ghcr.io/nvidia/openshell/sandbox:${OPENSHELL_VERSION}
 ENVOY=envoyproxy/envoy:v1.34.1
-ENVOY_DIGEST=sha256:007da57c2c328a90bd4e6d99b70bd899132f1b4a9426ccafe25437cf84a60c14
 REGISTRY=registry:2.8.3
 POSTGRES=postgres:16
+# Every third-party image is pulled by these digests (the ones the release was tested with) and tagged with its
+# name, so a tag moved upstream cannot change what goes into a bundle. To update one, pull the new tag, test it,
+# and put its repo digest here.
+# SBOM generator, run without network on the saved image archives.
+SYFT=anchore/syft:v1.57.2@sha256:e97e20b6e6d1699c60296b66ab337941724f9bd06ac279d893eda89601fc4b2a
+declare -A DIGEST=(
+  [$ENVOY]=sha256:007da57c2c328a90bd4e6d99b70bd899132f1b4a9426ccafe25437cf84a60c14
+  [$REGISTRY]=sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+  [$POSTGRES]=sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
+  [$OPENSHELL_SUPERVISOR]=sha256:f1ec231b5dbe5b6a40c33acb2ac847995aabb959a56134ef6d7d7aa4f43199d3
+  [$OPENSHELL_RUNTIME]=sha256:e57d07cd6cc1fc314b80368d6b51ec6fbf825fb62cd8f081312941180846866f
+)
 
 dir=$OUT/tether-$VERSION
 [ ! -e "$dir" ] || { echo "$dir exists; remove it or choose another version" >&2; exit 1; }
@@ -40,12 +51,11 @@ build "tether/gateway-interceptor:$VERSION"   services/gateway-interceptor
 build "tether/sandbox-coding-agents:$VERSION" -f infra/sandbox-images/coding-agents/Dockerfile .
 build "tether/sandbox-local-agent:$VERSION"   -f infra/sandbox-images/local-agent/Dockerfile .
 for ref in "$POSTGRES" "$ENVOY" "$REGISTRY" "$OPENSHELL_SUPERVISOR" "$OPENSHELL_RUNTIME"; do
-  docker image inspect "$ref" >/dev/null 2>&1 || docker pull -q --platform linux/amd64 "$ref" >/dev/null
-  echo "   $ref"
+  pinned=${ref%:*}@${DIGEST[$ref]}
+  docker image inspect "$pinned" >/dev/null 2>&1 || docker pull -q --platform linux/amd64 "$pinned" >/dev/null
+  docker tag "$pinned" "$ref"
+  echo "   $ref ($pinned)"
 done
-docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$ENVOY" | grep -q "@$ENVOY_DIGEST$" \
-  || [ "$(docker image inspect --format '{{.Id}}' "$ENVOY")" = "$ENVOY_DIGEST" ] \
-  || { echo "$ENVOY is not the pinned $ENVOY_DIGEST" >&2; exit 1; }
 images="tether/policy-api:$VERSION tether/credential-broker:$VERSION tether/llm-gateway:$VERSION
         tether/sandbox-orchestrator:$VERSION tether/gateway-interceptor:$VERSION
         tether/sandbox-coding-agents:$VERSION tether/sandbox-local-agent:$VERSION
@@ -54,6 +64,19 @@ for ref in $images; do
   f=images/$(echo "$ref" | tr '/:' '__').tar
   docker save --platform linux/amd64 -o "$dir/$f" "$ref"
 done
+
+# A software bill of materials (SPDX 2.3 JSON) for every image, made from the saved archive itself, so it lists what
+# the customer loads: OS packages, Python and npm packages, executables. Listed in MANIFEST.json and signed with it.
+echo "== SBOM ($SYFT)"
+mkdir -p "$dir/sbom"
+scratch=$(mktemp -d); trap 'rm -rf "$scratch"' EXIT   # syft unpacks each archive here (some are gigabytes)
+for tar in "$dir"/images/*.tar; do
+  name=$(basename "$tar" .tar)
+  docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e SYFT_CHECK_FOR_APP_UPDATE=false \
+    -v "$scratch:/tmp" -v "$dir/images:/in:ro" -v "$dir/sbom:/out" "$SYFT" \
+    "docker-archive:/in/$name.tar" -q -o "spdx-json=/out/$name.spdx.json"
+done
+echo "   $(ls "$dir/sbom" | wc -l) SBOMs"
 
 echo "== OpenShell $OPENSHELL_VERSION"
 curl -fsSL -o "$dir/debs/$OPENSHELL_DEB" "$OPENSHELL_URL"

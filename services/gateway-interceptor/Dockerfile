@@ -1,7 +1,10 @@
-FROM python:3.13-slim
+# Base pinned by digest; dependencies installed only from requirements.lock (infra/deps/lock.sh), hash-checked,
+# wheels only. The service's own code is copied as source, so nothing is built or fetched outside the lock.
+ARG BASE=python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+FROM ${BASE}
 WORKDIR /app
-COPY pyproject.toml .
-RUN pip install --no-cache-dir grpcio-tools "grpcio>=1.66" "protobuf>=5.27" httpx "PyJWT[crypto]" PyYAML
+COPY requirements.lock .
+RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r requirements.lock
 COPY proto ./proto
 COPY interceptor ./interceptor
 # Generate stubs with the same protobuf runtime that serves them.
