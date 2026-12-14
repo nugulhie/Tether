@@ -8,7 +8,7 @@
 <meta name="description" content="Claude Code와 Codex, 사내 GPU 모델을 관리형 샌드박스 안에서만 돌게 하는 설치형 플랫폼의 구조와 개발 진척을 한 장에 정리했습니다.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Tether: 사내 AI 코딩 에이전트 관제 플랫폼">
-<meta property="og:description" content="에이전트는 관리형 샌드박스 안에서만 모델과 회사 코드에 닿습니다. 로드맵 17개 중 8개 완료.">
+<meta property="og:description" content="에이전트는 관리형 샌드박스 안에서만 모델과 회사 코드에 닿습니다. 로드맵 17개 중 11개 완료.">
 <meta property="og:image" content="https://nugulhie.github.io/Tether/share.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -202,7 +202,7 @@
         <h1 id="hero-h">사내 AI 코딩 에이전트 관제 플랫폼</h1>
         <p class="hero__lead">Tether는 Claude Code와 Codex, 사내 GPU 모델을 회사 서버의 샌드박스 안에서만 돌게 합니다. 모든 모델 호출은 회사 게이트웨이를 거쳐 감사 기록에 남습니다.</p>
         <div class="btn-row"><a class="btn btn--primary" href="#status">진척 현황 보기<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a></div>
-        <p class="hero__proof">로드맵 17개 항목 중 8개 완료, 2026년 12월 8일 기준</p>
+        <p class="hero__proof">로드맵 17개 항목 중 11개 완료, 2026년 12월 14일 기준</p>
       </div>
       <div class="hero__art span-6 start-7" role="img" aria-label="Tether 관리자 화면: 팀별 작업 승인 목록과, 주민등록번호 형식이 든 요청을 가드레일이 막은 결과 카드">
         <div class="ly-piece ly-piece--main" aria-hidden="true">
@@ -292,7 +292,7 @@
               <span class="ui-term__title">관리자 Mac</span>
               <span class="ui-meta">zsh</span>
               <span class="ui-spacer"></span>
-              <span class="ui-chip ui-chip--plain ui-term__branch">rc11</span>
+              <span class="ui-chip ui-chip--plain ui-term__branch">rc13</span>
             </div>
             <div class="ui-term__screen" data-term-screen>
               <div class="ui-term__track" data-term-track>
@@ -397,11 +397,11 @@
         <h2 id="status-h" class="span-5">개발 진척 현황. <span class="muted">핵심 기능은 끝났고, 판매 준비 중입니다.</span></h2>
         <div class="span-6 start-7 s-side">
           <p>관제 플랫폼은 GPU 서버 한 대에서 돌고 있습니다. 남은 일은 외부 고객사 한 곳에 설치하고 그 보안팀 심사를 통과하는 것입니다.</p>
-          <div class="panel s-panel" data-visual role="img" aria-label="로드맵 17개 중 완료 8개, 일부 남음 2개, 시작 전 7개">
+          <div class="panel s-panel" data-visual role="img" aria-label="로드맵 17개 중 완료 11개, 일부 남음 3개, 시작 전 3개">
             <div class="ui ui-panel s-card" aria-hidden="true">
-              <div class="s-card__head"><b>Tether 로드맵</b><span>rc11 · 12월 8일</span></div>
-              <div class="s-bar"><i class="is-done" style="--n: 8"></i><i class="is-part" style="--n: 2"></i><i class="is-todo" style="--n: 7"></i></div>
-              <div class="s-key"><span style="--c: var(--p-accent)">완료 8</span><span style="--c: color-mix(in oklab, var(--p-accent) 35%, var(--p-surface))">일부 남음 2</span><span style="--c: var(--p-surface)">시작 전 7</span></div>
+              <div class="s-card__head"><b>Tether 로드맵</b><span>rc13 · 12월 14일</span></div>
+              <div class="s-bar"><i class="is-done" style="--n: 11"></i><i class="is-part" style="--n: 3"></i><i class="is-todo" style="--n: 3"></i></div>
+              <div class="s-key"><span style="--c: var(--p-accent)">완료 11</span><span style="--c: color-mix(in oklab, var(--p-accent) 35%, var(--p-surface))">일부 남음 3</span><span style="--c: var(--p-surface)">시작 전 3</span></div>
             </div>
           </div>
         </div>
@@ -416,27 +416,27 @@
             <li><span class="s-list__name">회사 IdP 로그인(OIDC)</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
             <li><span class="s-list__name">Claude Code·Codex 경유</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
             <li><span class="s-list__name">CI 출고 검사</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
-            <li><span class="s-list__name">런처 서명과 공증</span><span class="s-list__value"><span class="s-state s-state--part">공증 남음</span></span></li>
+            <li><span class="s-list__name">묶음 서명, SBOM, 공증</span><span class="s-list__value"><span class="s-state s-state--part">공증 남음</span></span></li>
           </ul>
         </div>
         <div class="span-4 ui ui-panel s-col" data-visual>
-          <div class="s-col__head"><b><img class="s-col__ic" data-icon="prometheus" src="assets/icons/prometheus.svg" alt="" width="20" height="20" loading="lazy">단계 B · 고객 보안팀 심사</b><span>완료 3 / 6</span></div>
+          <div class="s-col__head"><b><img class="s-col__ic" data-icon="prometheus" src="assets/icons/prometheus.svg" alt="" width="20" height="20" loading="lazy">단계 B · 고객 보안팀 심사</b><span>완료 5 / 6</span></div>
           <ul class="s-list">
-            <li><span class="s-list__name">웹 관리 화면</span><span class="s-list__value"><span class="s-state s-state--todo">시작 전</span></span></li>
-            <li><span class="s-list__name">사용량 한도, GPU 대기열</span><span class="s-list__value"><span class="s-state s-state--todo">다음 작업</span></span></li>
+            <li><span class="s-list__name">웹 관리 화면</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
+            <li><span class="s-list__name">사용량 한도, GPU 대기열</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
             <li><span class="s-list__name">가드레일 평가 105건</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
             <li><span class="s-list__name">감사 기록 검증 도구</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
-            <li><span class="s-list__name">지표, 알림 13개, SIEM</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
-            <li><span class="s-list__name">모의해킹, 보안 백서</span><span class="s-list__value"><span class="s-state s-state--todo">시작 전</span></span></li>
+            <li><span class="s-list__name">지표, 알림 14개, SIEM</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
+            <li><span class="s-list__name">모의해킹, 보안 백서</span><span class="s-list__value"><span class="s-state s-state--part">모의해킹 남음</span></span></li>
           </ul>
         </div>
         <div class="span-4 ui ui-panel s-col" data-visual>
-          <div class="s-col__head"><b><img class="s-col__ic" data-icon="nvidia" src="assets/icons/nvidia.svg" alt="" width="20" height="20" loading="lazy">단계 C · 판매 운영</b><span>완료 0 / 4</span></div>
+          <div class="s-col__head"><b><img class="s-col__ic" data-icon="nvidia" src="assets/icons/nvidia.svg" alt="" width="20" height="20" loading="lazy">단계 C · 판매 운영</b><span>완료 1 / 4</span></div>
           <ul class="s-list">
             <li><span class="s-list__name">라이선스와 사용자 수</span><span class="s-list__value"><span class="s-state s-state--todo">시작 전</span></span></li>
             <li><span class="s-list__name">지원 체계, 패치 공지</span><span class="s-list__value"><span class="s-state s-state--todo">시작 전</span></span></li>
             <li><span class="s-list__name">ISMS-P, SOC 2 자료</span><span class="s-list__value"><span class="s-state s-state--todo">시작 전</span></span></li>
-            <li><span class="s-list__name">OpenShell 의존성 점검</span><span class="s-list__value"><span class="s-state s-state--todo">시작 전</span></span></li>
+            <li><span class="s-list__name">OpenShell 의존성 점검</span><span class="s-list__value"><span class="s-state">완료</span></span></li>
           </ul>
         </div>
       </div>
@@ -446,22 +446,15 @@
   <section class="section" id="history" aria-labelledby="history-h">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="history-h">커밋 36개의 기록. <span class="muted">2026년 11월 23일 첫 커밋부터.</span></h2>
+        <h2 id="history-h">커밋 43개의 기록. <span class="muted">2026년 11월 23일 첫 커밋부터.</span></h2>
       </div>
       <ol class="grid rail">
         <li class="span-3">
-          <div class="panel" aria-hidden="true"><div class="r-term"><span><span class="p">$</span> tether claude</span><span class="ok">샌드박스 연결됨</span><span class="p">게이트웨이 경유</span></div></div>
-          <div class="rail__line" aria-hidden="true"></div>
-          <p class="t-label muted">11월 23일</p>
-          <h3 class="t-card">관제 플랫폼 첫 버전</h3>
-          <p>게이트웨이, 정책 컴파일러, 로컬 에이전트, 가중치 서명.</p>
-        </li>
-        <li class="span-3">
           <div class="panel" aria-hidden="true"><div class="r-term"><span><span class="p">$</span> ./e2e.sh</span><span class="ok">37 passed</span><span class="p">OpenShell 0.1.9</span></div></div>
           <div class="rail__line" aria-hidden="true"></div>
-          <p class="t-label muted">11월 24일</p>
-          <h3 class="t-card">GPU 서버 1대에서 실가동</h3>
-          <p>개인 인증서, 감사 해시 체인, 자동 롤백 방화벽.</p>
+          <p class="t-label muted">11월 23일–24일</p>
+          <h3 class="t-card">첫 버전, GPU 서버에서 실가동</h3>
+          <p>게이트웨이, 정책 컴파일러, 개인 인증서, 감사 해시 체인.</p>
         </li>
         <li class="span-3">
           <div class="panel" aria-hidden="true"><div class="r-term"><span><span class="p">$</span> sudo tether-install</span><span class="ok">doctor 0 failed</span><span class="p">설치 7분</span></div></div>
@@ -476,6 +469,13 @@
           <p class="t-label muted">12월 8일</p>
           <h3 class="t-card">보안팀 심사 준비</h3>
           <p>오프라인 설치, 가드레일 측정, 지표와 SIEM.</p>
+        </li>
+        <li class="span-3">
+          <div class="panel" aria-hidden="true"><div class="r-term"><span><span class="p">$</span> install-test.sh rc13</span><span class="ok">console check: 0 failed</span><span class="p">업그레이드 결함 수정</span></div></div>
+          <div class="rail__line" aria-hidden="true"></div>
+          <p class="t-label muted">12월 11일–14일</p>
+          <h3 class="t-card">관리 화면과 출고 준비</h3>
+          <p>웹 관리 화면, 사용량 한도, SBOM, 보안 백서.</p>
         </li>
       </ol>
     </div>
@@ -506,8 +506,8 @@
   <div class="wrap">
     <div class="closing__cta close--type">
       <div class="section-head">
-        <h2 id="close-h">로드맵 17개 중 8개 완료</h2>
-        <p>2026년 12월 8일 rc11 기준. 깨끗한 VM 설치 시험과 e2e 모두 실패 0건입니다.</p>
+        <h2 id="close-h">로드맵 17개 중 11개 완료</h2>
+        <p>2026년 12월 14일 rc13 기준. 깨끗한 VM 설치 시험, e2e, 관리 화면 확인 모두 실패 0건입니다.</p>
       </div>
       <a class="btn btn--primary btn--xl btn--wide" href="#status">진척 현황 보기<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
     </div>
