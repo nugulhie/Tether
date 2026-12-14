@@ -338,8 +338,8 @@
         <div class="grid">
           <article class="card card--row card--open span-6 m-nolift">
             <h3>모델 호출을 한 길로 모읍니다</h3>
-            <p>LLM 게이트웨이가 모델로 가는 유일한 길입니다. 세션 토큰과 샌드박스 IP가 맞아야 회사 키로 호출합니다.</p>
-            <div class="panel"><div class="dg" data-diagram data-dg-still><script type="application/json">{"types": ["software", "tech"], "layout": "lanes", "ground": "none", "alt": "샌드박스 안의 Claude Code가 LLM 게이트웨이를 거쳐 Anthropic, OpenAI, 사내 GPU 모델로 갑니다.", "input": {"label": "Claude Code", "icon": "claude", "sub": "샌드박스 안"}, "core": {"label": "LLM 게이트웨이", "icon": "ui:shield"}, "lanes": [{"label": "Anthropic", "icon": "anthropic", "done": true, "sub": "회사 키"}, {"label": "OpenAI", "icon": "openai", "done": true, "sub": "회사 키"}, {"label": "사내 GPU", "icon": "nvidia", "done": true, "sub": "mTLS"}]}</script></div></div>
+            <p>LLM 게이트웨이가 모델로 가는 유일한 길입니다. 세션 토큰과 샌드박스 IP가 맞아야 호출합니다. Claude는 회사 키나 직원 각자의 Team/Enterprise 좌석 중에서 고릅니다.</p>
+            <div class="panel"><div class="dg" data-diagram data-dg-still><script type="application/json">{"types": ["software", "tech"], "layout": "lanes", "ground": "none", "alt": "샌드박스 안의 Claude Code가 LLM 게이트웨이를 거쳐 Anthropic, OpenAI, 사내 GPU 모델로 갑니다.", "input": {"label": "Claude Code", "icon": "claude", "sub": "샌드박스 안"}, "core": {"label": "LLM 게이트웨이", "icon": "ui:shield"}, "lanes": [{"label": "Anthropic", "icon": "anthropic", "done": true, "sub": "회사 키 또는 좌석"}, {"label": "OpenAI", "icon": "openai", "done": true, "sub": "회사 키"}, {"label": "사내 GPU", "icon": "nvidia", "done": true, "sub": "mTLS"}]}</script></div></div>
           </article>
           <article class="card card--row card--open span-6 m-nolift">
             <h3>샌드박스를 정책대로만 만듭니다</h3>
@@ -446,7 +446,7 @@
   <section class="section" id="history" aria-labelledby="history-h">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="history-h">커밋 43개의 기록. <span class="muted">2026년 11월 23일 첫 커밋부터.</span></h2>
+        <h2 id="history-h">커밋 45개의 기록. <span class="muted">2026년 11월 23일 첫 커밋부터.</span></h2>
       </div>
       <ol class="grid rail">
         <li class="span-3">
@@ -475,7 +475,7 @@
           <div class="rail__line" aria-hidden="true"></div>
           <p class="t-label muted">12월 11일–14일</p>
           <h3 class="t-card">관리 화면과 출고 준비</h3>
-          <p>웹 관리 화면, 사용량 한도, SBOM, 보안 백서.</p>
+          <p>웹 관리 화면, 사용량 한도, SBOM, 보안 백서, 직원별 Claude 좌석.</p>
         </li>
       </ol>
     </div>
