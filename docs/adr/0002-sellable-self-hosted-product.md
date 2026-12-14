@@ -87,6 +87,7 @@ PM, 아키텍트, 개발자, QA 관점 검토에서 세 가지가 출시를 막�
 5. 감시 지표와 알림(Prometheus 형식), SIEM 연동 안내.
    - 2026-12-08: Policy API `/v1/metrics`(Prometheus, `METRICS_TOKEN`): 감사 이벤트·모델 요청·토큰·응답 시간·가드레일 차단·응답 저장 실패 횟수, 세션·작업·긴급 해제·보존 명령·감사 체인 상태, 그리고 `tether-doctor --prometheus`(5분 타이머)로 서버 점검 전부. 알림 규칙 13개(`infra/monitoring/tether-alerts.yml`, promtool 단위 시험이 CI `alerts`). `tether-admin metrics`가 수집 설정·토큰·CA를 한 폴더로 만들고, 인증서가 필요한 설치에는 사람으로 로그인할 수 없는 `svc-monitoring` 인증서를 준다. SIEM: 조회 API 이벤트마다 해시(`tether_chain`), 한 시간마다 검증한 체인 머리를 로그로(`tether_audit_anchor`), `tether-audit-verify --siem`이 둘 다 기준점으로 읽는다(내보낸 뒤 것·복구로 대체된 것은 뺀다). 연동 안내는 [운영 문서](../operations.md) 8절. 깨끗한 VM 설치(rc11, `install-test.sh`의 새 단계 `monitoring-check.sh`): 서버 점검 36개 지표, 프런트를 거친 지표 수집, 토큰 없는 요청 거부, `svc-monitoring` 로그인 거부, 로그의 체인 머리, SIEM 기준점으로 내보낸 기록 검증 통과. 끝의 이벤트 3개를 지우자 체인만으로는 통과했지만 SIEM 기준점으로는 "cut off the end"로 실패했다. 남은 것: 모델 게이트웨이 자체의 지표(Policy API에 닿지 못한 요청).
 6. 외부 모의해킹, 보안 백서, 위협 모델 공개판.
+   - 2026-12-14: [보안 백서](../security-whitepaper.md)(고객 보안팀용, 위협 모델 공개판 포함): 구성과 신뢰 경계, 포트와 방화벽, 저장하는 데이터와 보호, 밖으로 나가는 연결, 로그인과 권한, 긴급 차단, 샌드박스·네트워크 통제, 가드레일과 측정값, 감사 무결성, 키와 알고리즘, 공급망, 위협 18개와 남은 위험 7개, 고객이 맡는 것, 확인한 방법. 개발용 [위협 모델](../threat-model.md)은 그대로 둔다. 남은 것: 외부 모의해킹(업체 선정), 취약점 신고 연락처와 패치 공지(C-2).
 
 ### 단계 C — 판매 운영
 1. 라이선스 키와 사용자 수 측정.

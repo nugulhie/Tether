@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -297,11 +298,18 @@ def test_cli_as_a_process(tmp_path):
 def test_in_process_loop_purges_when_enabled(monkeypatch):
     old = put(m.now() - timedelta(days=100))
     monkeypatch.setenv("CONTENT_PURGE_INTERVAL_SECONDS", "3600")
+    # Wait for the loop's run without touching the database meanwhile: the test engine is one SQLite connection
+    # shared by all threads (StaticPool), so a query from here could roll back the purge's open transaction.
+    done = threading.Event()
+    purge = m.purge_contents
+    def purge_and_signal(*a, **kw):
+        try:
+            return purge(*a, **kw)
+        finally:
+            done.set()
+    monkeypatch.setattr(m, "purge_contents", purge_and_signal)
     with TestClient(m.app):
-        for _ in range(100):
-            if events("audit.content.purge"):
-                break
-            time.sleep(0.05)
+        assert done.wait(5), "the in-process loop did not run"
     e = events("audit.content.purge")
     assert len(e) == 1 and e[0]["unmapped"]["trigger"] == "schedule" and not exists(old)
 

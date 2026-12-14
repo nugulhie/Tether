@@ -4,7 +4,7 @@
 >
 > **함께 볼 문서**
 > - 상세 설계: [architecture.md](architecture.md)
-> - 우회 경로 분석: [threat-model.md](threat-model.md)
+> - 우회 경로 분석: [threat-model.md](threat-model.md) · 고객 보안팀용 백서와 위협 모델 공개판: [security-whitepaper.md](security-whitepaper.md)
 > - 사용 안내(직원·관리자): [usage.md](usage.md)
 > - 사고 대응: [incident-response.md](incident-response.md)
 > - 판매용 제품 형태와 로드맵: [adr/0002-sellable-self-hosted-product.md](adr/0002-sellable-self-hosted-product.md)
