@@ -5,10 +5,16 @@ AGENTS = {"claude": ["claude"], "codex": ["codex"]}
 AGENT_STATE = {"CLAUDE_CONFIG_DIR": "/tmp/.claude", "CODEX_HOME": "/tmp/.codex"}
 # Codex refuses a CODEX_HOME that does not exist. The shell execs the agent, so the process that connects
 # is still the agent binary itself (what the tether-llm profile admits), not sh.
-PREPARE = 'mkdir -p "$CLAUDE_CONFIG_DIR" "$CODEX_HOME" && exec "$0" "$@"'
+PREPARE = 'mkdir -p "$CLAUDE_CONFIG_DIR" "$CODEX_HOME" && {login} && exec "$0" "$@"'
+# Which tether-llm placeholder Claude Code authenticates with (its precedence: ANTHROPIC_AUTH_TOKEN before
+# CLAUDE_CODE_OAUTH_TOKEN). Company key: the session token as the bearer, and no seat token in sight.
+# Seat (CLAUDE_AUTH=seat): the person's seat token as the bearer, the session token in X-Tether-Session.
+# Only placeholders are unset or copied here; the proxy substitutes the real values for the gateway alone.
+KEY_LOGIN = "unset CLAUDE_CODE_OAUTH_TOKEN"
+SEAT_LOGIN = 'unset ANTHROPIC_AUTH_TOKEN && export ANTHROPIC_CUSTOM_HEADERS="x-tether-session: $TETHER_LLM_SESSION"'
 
 
-def agent_command(agent: str, gateway: str, policy_api: str = "") -> tuple[list[str], dict[str, str]]:
+def agent_command(agent: str, gateway: str, policy_api: str = "", seat: bool = False) -> tuple[list[str], dict[str, str]]:
     """argv and non-secret environment for an interactive agent in the sandbox (image infra/sandbox-images/coding-agents).
 
     Both agents reach only the company LLM gateway. The bearer each one sends is an OpenShell placeholder
@@ -22,4 +28,5 @@ def agent_command(agent: str, gateway: str, policy_api: str = "") -> tuple[list[
         argv += ["-c", 'model_provider="tether"', "-c", f'{provider}.name="Tether LLM gateway"',
                  "-c", f'{provider}.base_url="{gateway}/openai/v1"', "-c", f'{provider}.env_key="TETHER_LLM_TOKEN"',
                  "-c", f'{provider}.wire_api="responses"']
-    return ["sh", "-c", PREPARE, *argv], agent_env
+    login = SEAT_LOGIN if seat and agent == "claude" else KEY_LOGIN
+    return ["sh", "-c", PREPARE.format(login=login), *argv], agent_env

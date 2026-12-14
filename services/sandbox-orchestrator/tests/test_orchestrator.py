@@ -89,7 +89,8 @@ def test_launch_creates_sandbox_with_bound_providers(monkeypatch, tmp_path):
     assert {n: c["argv"][c["argv"].index("--type") + 1] for n, c in creates.items()} == {
         "agent-kim-abc-def-llm": "tether-llm", "agent-kim-abc-def-policy": "tether-policy",
         "agent-kim-abc-def-aws": "tether-aws", "agent-kim-abc-def-github": "github-org"}
-    assert creates["agent-kim-abc-def-llm"]["env"]["ANTHROPIC_AUTH_TOKEN"] == "ast_SECRET_SESSION"
+    llm = creates["agent-kim-abc-def-llm"]["env"]
+    assert llm["ANTHROPIC_AUTH_TOKEN"] == llm["TETHER_LLM_SESSION"] == llm["CLAUDE_CODE_OAUTH_TOKEN"] == "ast_SECRET_SESSION"
     assert creates["agent-kim-abc-def-github"]["env"]["GITHUB_TOKEN"] == "ghs_SECRET"
     argv_text = json.dumps([c["argv"] for c in calls])
     for secret in ("ast_SECRET_SESSION", "ghs_SECRET", "AWSVALUE-9x"):
@@ -239,6 +240,7 @@ def test_agents_reach_only_the_gateway_and_keep_state_in_tmp():
     from orchestrator.agents import agent_command
     argv, e = agent_command("claude", "https://gw.example")
     assert argv[:2] == ["sh", "-c"] and 'exec "$0" "$@"' in argv[2] and argv[3:] == ["claude"] and e["ANTHROPIC_BASE_URL"] == "https://gw.example/anthropic"
+    assert "unset CLAUDE_CODE_OAUTH_TOKEN" in argv[2] and "ANTHROPIC_CUSTOM_HEADERS" not in argv[2]  # company key
     assert e["CLAUDE_CONFIG_DIR"].startswith("/tmp/") and e["CODEX_HOME"].startswith("/tmp/")
     argv, e = agent_command("codex", "https://gw.example")
     config = [argv[i + 1] for i, a in enumerate(argv) if a == "-c"]
@@ -247,3 +249,23 @@ def test_agents_reach_only_the_gateway_and_keep_state_in_tmp():
     # The placeholder the tether-llm provider injects; no real key is ever in the sandbox.
     assert 'model_providers.tether.env_key="TETHER_LLM_TOKEN"' in config
     assert not any(k.endswith("API_KEY") for k in e)
+
+
+def test_seat_mode_gives_claude_the_persons_seat_as_a_placeholder(monkeypatch, tmp_path):
+    w = World(monkeypatch, tmp_path, session={**BASE_SESSION, "claude_auth": "seat", "claude_seat_token": "sk-ant-oat01-KIM_SEAT"})
+    r = launch()
+    assert r.status_code == 200 and "sk-ant-oat01" not in r.text
+    calls = w.calls()
+    llm = next(c["env"] for c in calls if c["argv"][:2] == ["provider", "create"] and "agent-kim-abc-def-llm" in c["argv"])
+    assert llm["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-KIM_SEAT" and llm["TETHER_LLM_SESSION"] == "ast_SECRET_SESSION"
+    assert "sk-ant-oat01-KIM_SEAT" not in json.dumps([c["argv"] for c in calls])  # only in the provider's environment
+    assert o.state.tickets[r.json()["ticket"]].seat
+
+
+def test_seat_login_command():
+    from orchestrator.agents import agent_command
+    argv, e = agent_command("claude", "https://gw.example", seat=True)
+    assert "unset ANTHROPIC_AUTH_TOKEN" in argv[2] and 'ANTHROPIC_CUSTOM_HEADERS="x-tether-session: $TETHER_LLM_SESSION"' in argv[2]
+    assert "unset CLAUDE_CODE_OAUTH_TOKEN" not in argv[2] and not any("sk-ant" in v for v in e.values())
+    argv, _ = agent_command("codex", "https://gw.example", seat=True)  # Codex keeps the company key
+    assert "unset CLAUDE_CODE_OAUTH_TOKEN" in argv[2]

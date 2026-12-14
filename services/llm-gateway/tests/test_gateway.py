@@ -598,3 +598,53 @@ def test_gpu_queue_off_by_default(monkeypatch):
         q = g.GpuQueue()
         assert await q.acquire() is False and q.active == 0
     run(scenario())
+
+
+# --- CLAUDE_AUTH=seat: each person's own Claude seat authenticates Anthropic requests ---------------
+
+SEAT = {"Authorization": "Bearer sk-ant-oat01-kim-seat", "X-Tether-Session": "ast_good"}
+
+
+def test_seat_mode_forwards_the_persons_login_unchanged(monkeypatch):
+    w = World(monkeypatch)
+    monkeypatch.setenv("CLAUDE_AUTH", "seat")
+    monkeypatch.delenv("ANTHROPIC_API_KEY")  # no company key needed for Anthropic in this mode
+    r = post(client(), headers={**SEAT, "anthropic-beta": "oauth-2025-04-20,context-management-2025-06-27"})
+    assert r.status_code == 200 and r.content == SSE
+    up = w.upstream[0]
+    assert up.headers["authorization"] == "Bearer sk-ant-oat01-kim-seat" and "x-api-key" not in up.headers
+    assert up.headers["anthropic-beta"] == "oauth-2025-04-20,context-management-2025-06-27"
+    assert "x-tether-session" not in up.headers and up.content == BODY
+    assert w.contents[0]["user_id"] == "kim" and w.audits[-1]["event_type"] == "llm.request"
+    import hashlib
+    assert w.audits[-1]["data"]["seat_fingerprint"] == hashlib.sha256(b"sk-ant-oat01-kim-seat").hexdigest()[:12]
+
+
+@pytest.mark.parametrize("headers", [
+    {"Authorization": "Bearer ast_good"},                                   # no session header: the old way is refused
+    {"X-Tether-Session": "ast_good"},                                       # no seat login
+    {"X-Tether-Session": "ast_good", "Authorization": "Bearer ast_good"},   # a session token must never go upstream
+    {"X-Tether-Session": "ast_good", "Authorization": "Bearer sk-ant-oat01-x", "x-api-key": "sk-ant-api03-other"},
+    {"X-Tether-Session": "sk-not-a-session", "Authorization": "Bearer sk-ant-oat01-x"},
+])
+def test_seat_mode_refuses_without_both_credentials(monkeypatch, headers):
+    w = World(monkeypatch)
+    monkeypatch.setenv("CLAUDE_AUTH", "seat")
+    r = post(client(), headers=headers)
+    assert r.status_code == 401 and not w.upstream
+
+
+def test_seat_mode_still_checks_session_and_guardrails(monkeypatch):
+    w = World(monkeypatch, introspect_status=401)
+    monkeypatch.setenv("CLAUDE_AUTH", "seat")
+    assert post(client(), headers=SEAT).status_code == 401 and not w.upstream  # revoked session: no model access
+    assert post(client("192.168.1.9"), headers=SEAT).status_code == 403          # not from a sandbox
+
+
+def test_seat_mode_leaves_openai_on_the_company_key(monkeypatch):
+    w = World(monkeypatch)
+    monkeypatch.setenv("CLAUDE_AUTH", "seat")
+    w.upstream_response = lambda req: resp(200, json_body={"usage": {"input_tokens": 1, "output_tokens": 1}})
+    body = json.dumps({"model": "gpt-5", "input": "hi"}).encode()
+    r = post(client(), path="/openai/v1/responses", body=body)
+    assert r.status_code == 200 and w.upstream[0].headers["authorization"] == "Bearer sk-openai-company"

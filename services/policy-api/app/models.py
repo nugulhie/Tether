@@ -176,3 +176,16 @@ class LlmUsageDaily(Base):
     requests: Mapped[int] = mapped_column(Integer, default=0)
     tokens: Mapped[int] = mapped_column(BigInteger, default=0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ClaudeSeatToken(Base):
+    # CLAUDE_AUTH=seat: each person's own Claude Team/Enterprise seat token (`claude setup-token`), registered
+    # with `tether claude-token`. Encrypted with the content keyring (key_id, rotated by rekey). Given only to
+    # the orchestrator, which hands it to OpenShell as a provider credential: in the sandbox it is a placeholder
+    # resolved only in Authorization towards the LLM gateway. fingerprint: first 12 hex of its sha256, for logs.
+    __tablename__ = "claude_seat_tokens"
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    key_id: Mapped[str] = mapped_column(String(32))
+    ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+    fingerprint: Mapped[str] = mapped_column(String(12))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

@@ -21,7 +21,7 @@ from . import audit_chain, content_keys, metrics, ocsf, usage, webauth
 from .auth import Principal, SESSION_TOKEN_PREFIX, bearer, client_identity, env, hash_token, is_admin, issue_user_token, new_session_token, service_principal, verified_device, verify_user_token
 import jwt
 from .db import Session, migrate
-from .models import AgentJob, AgentJobRun, AgentSession, AuditEvent, ContentHold, GuardrailBypass, LlmContent, LlmUsageDaily, Policy, PolicyBundle, SessionToken, now
+from .models import AgentJob, AgentJobRun, AgentSession, AuditEvent, ClaudeSeatToken, ContentHold, GuardrailBypass, LlmContent, LlmUsageDaily, Policy, PolicyBundle, SessionToken, now
 
 WORKSPACE="/workspace"
 Id=Field(min_length=1,max_length=128)
@@ -231,6 +231,7 @@ def create_session(req:SessionReq,orch:Principal=Depends(require("service",servi
             p=Principal(kind="user",user_id=user,groups=groups,device_id=req.device_id,device_verified=req.device_verified)
         pol=select_policy(db,req.repo,req.environment,p.groups)
         if not pol: raise HTTPException(403,f"no policy allows {req.agent} on {bundles.normalize_repo(req.repo)} in {req.environment}")
+        seat=seat_token_for(db,p.user_id) if claude_auth()=="seat" and req.agent=="claude" else None
         try: compiled=compile_policy(pol.document,WORKSPACE,platform())
         except PolicyError as e: raise HTTPException(422,f"policy {pol.id} v{pol.version} is not valid here: {e}")
         g=grants(pol.document)
@@ -244,10 +245,14 @@ def create_session(req:SessionReq,orch:Principal=Depends(require("service",servi
         if job and req.trigger=="schedule": job.last_scheduled_at=now()
         db.add(AgentSession(id=sid,user_id=p.user_id,device_id=device,agent=req.agent,repo=req.repo,environment=req.environment,policy_id=pol.id,policy_version=pol.version,policy_hash=phash,sandbox_name=sandbox,**job_fields))
         db.add(SessionToken(session_id=sid,token_hash=token_hash,device_verified=p.device_verified,expires_at=expires))
-        record(db,"session.create",p,source="policy-api",session_id=sid,data={"agent":req.agent,"repo":req.repo,"environment":req.environment,"groups":list(p.groups),"policy_id":pol.id,"policy_version":pol.version,"policy_hash":phash,"sandbox_name":sandbox,**job_fields})
+        seat_fields={"claude_auth":"seat","seat_token_fingerprint":seat[1]} if seat else {}
+        record(db,"session.create",p,source="policy-api",session_id=sid,data={"agent":req.agent,"repo":req.repo,"environment":req.environment,"groups":list(p.groups),"policy_id":pol.id,"policy_version":pol.version,"policy_hash":phash,"sandbox_name":sandbox,**job_fields,**seat_fields})
         db.commit()
         out={"session_id":sid,"session_token":token,"expires_at":expires.isoformat(),"user_id":p.user_id,"sandbox_name":sandbox,"policy_id":pol.id,"policy_version":pol.version,"policy":pol.document,"openshell_policy":compiled,"policy_hash":phash,"static_policy_hash":shash,"providers":sandbox_providers(sandbox,pol.document)}
         if job: out["job"]={**job_view(job),**job_fields}
+        # Only the orchestrator reads this response; it passes the seat token to OpenShell as a provider credential.
+        if seat: out["claude_seat_token"]=seat[0]
+        out["claude_auth"]=claude_auth()
         return out
 @app.get("/v1/agent/sessions/{session_id}")
 def get_session(session_id:str,p:Principal=Depends(require("user","service",service="sandbox-orchestrator"))):
@@ -668,7 +673,24 @@ def purge_content(dry_run:bool=False,p:Principal=Depends(require("admin"))):
 REKEY_ACTOR=Principal(kind="service",user_id="content-rekey")
 
 def content_key_usage(db):
-    return dict(db.execute(select(LlmContent.key_id,func.count()).group_by(LlmContent.key_id)).all())
+    usage=dict(db.execute(select(LlmContent.key_id,func.count()).group_by(LlmContent.key_id)).all())
+    # Seat tokens use the same keyring: a key they still use is not removable either.
+    for key_id,n in db.execute(select(ClaudeSeatToken.key_id,func.count()).group_by(ClaudeSeatToken.key_id)).all():
+        usage[key_id]=usage.get(key_id,0)+n
+    return usage
+
+def rekey_seat_tokens(db,ring,stats,dry_run):
+    """Seat tokens on an old key, moved to the active one (few rows: one pass)."""
+    for r in db.scalars(select(ClaudeSeatToken).where(ClaudeSeatToken.key_id!=ring.active)).all():
+        stats["candidates"]+=1
+        try: raw=ring.decrypt(r.key_id,r.ciphertext)
+        except content_keys.MissingKey:
+            stats["missing_keys"][r.key_id]=stats["missing_keys"].get(r.key_id,0)+1; continue
+        except InvalidToken:
+            stats["failed"]+=1; continue
+        if dry_run: continue
+        r.key_id,r.ciphertext=ring.encrypt(raw); stats["rekeyed"]+=1
+    if not dry_run: db.commit()
 
 def rekey_contents(actor,*,trigger,dry_run=False,batch_size=None):
     """Re-encrypt bodies that are not on the active key with the active key, in batches.
@@ -701,6 +723,7 @@ def rekey_contents(actor,*,trigger,dry_run=False,batch_size=None):
                                    .values(ciphertext=token,key_id=key_id).execution_options(synchronize_session=False))
                     stats["rekeyed"]+=res.rowcount
                 if not dry_run: db.commit()
+            rekey_seat_tokens(db,ring,stats,dry_run)
     except Exception as e:
         error=e; raise
     finally:
@@ -1149,3 +1172,71 @@ def console_file(name:str):
                         headers={**CONSOLE_HEADERS,"Cache-Control":"public, max-age=31536000, immutable"})
     if name not in CONSOLE_FILES: raise HTTPException(404,"not found")
     return Response((CONSOLE_DIR/name).read_bytes(),media_type=CONSOLE_FILES[name],headers=CONSOLE_HEADERS)
+
+
+# --- Claude seat tokens (CLAUDE_AUTH=seat) -----------------------------------------------
+
+# `claude setup-token` prints a one-year OAuth token of a Claude subscription (sk-ant-oat01-...). API keys
+# (sk-ant-api...) are refused: they bill a Console account and are not a person's seat.
+SEAT_TOKEN=re.compile(r"^sk-ant-oat\d{2}-[A-Za-z0-9_-]{20,500}$")
+
+def claude_auth():
+    """How Anthropic requests authenticate on this install: key (the company API key, default) or seat."""
+    return "seat" if env("CLAUDE_AUTH","key")=="seat" else "key"
+
+def seat_token_for(db,user_id):
+    """(token, fingerprint) of a person's registered seat; 409 when there is none (claude sessions need one)."""
+    row=db.get(ClaudeSeatToken,user_id)
+    if not row: raise HTTPException(409,"this install uses each person's own Claude seat: run `claude setup-token`, then `tether claude-token`")
+    return decrypt_body(content_keyring(),row),row.fingerprint
+
+class SeatTokenReq(BaseModel):
+    token:str=Field(min_length=20,max_length=520)
+
+def seat_view(row):
+    return {"user_id":row.user_id,"fingerprint":row.fingerprint,"updated_at":utc(row.updated_at).isoformat()}
+
+@app.put("/v1/claude/seat-token")
+def put_seat_token(req:SeatTokenReq,p:Principal=Depends(require("user"))):
+    """Register (or replace) the caller's own Claude seat token. Never returned again; only its fingerprint."""
+    if claude_auth()!="seat": raise HTTPException(409,"this install uses the company API key for Claude (CLAUDE_AUTH=key)")
+    token=req.token.strip()
+    if not SEAT_TOKEN.fullmatch(token): raise HTTPException(422,"not a Claude seat token: use the token `claude setup-token` prints (sk-ant-oat...), not an API key")
+    ring=content_keyring(); key_id,ct=ring.encrypt(token.encode()); fp=hashlib.sha256(token.encode()).hexdigest()[:12]
+    with Session() as db:
+        row=db.get(ClaudeSeatToken,p.user_id)
+        replaced=row.fingerprint if row else None
+        if row: row.key_id,row.ciphertext,row.fingerprint,row.updated_at=key_id,ct,fp,now()
+        else: db.add(row:=ClaudeSeatToken(user_id=p.user_id,key_id=key_id,ciphertext=ct,fingerprint=fp,updated_at=now()))
+        record(db,"claude.seat_token.set",p,source="policy-api",data={"fingerprint":fp,"replaced":replaced})
+        db.commit()
+        return seat_view(row)
+
+@app.get("/v1/claude/seat-token")
+def get_seat_token(p:Principal=Depends(require("user"))):
+    with Session() as db:
+        row=db.get(ClaudeSeatToken,p.user_id)
+        return {"claude_auth":claude_auth(),"registered":bool(row),**(seat_view(row) if row else {})}
+
+def drop_seat_token(user_id,p,reason=None):
+    with Session() as db:
+        row=db.get(ClaudeSeatToken,user_id)
+        if not row: raise HTTPException(404,"no seat token registered")
+        db.delete(row)
+        record(db,"claude.seat_token.delete",p,source="policy-api",data={"user_id":user_id,"fingerprint":row.fingerprint,**({"reason":reason} if reason else {})})
+        db.commit()
+    # Sandboxes already running keep the credential until their session ends: revoke the person's sessions to stop them now.
+    return {"deleted":True,"user_id":user_id}
+
+@app.delete("/v1/claude/seat-token")
+def delete_my_seat_token(p:Principal=Depends(require("user"))):
+    return drop_seat_token(p.user_id,p)
+
+@app.get("/v1/admin/claude/seat-tokens")
+def list_seat_tokens(p:Principal=Depends(require("admin"))):
+    with Session() as db:
+        return {"claude_auth":claude_auth(),"tokens":[seat_view(r) for r in db.scalars(select(ClaudeSeatToken).order_by(ClaudeSeatToken.user_id))]}
+
+@app.delete("/v1/admin/claude/seat-tokens/{user_id}")
+def delete_seat_token(user_id:str,reason:str=Query(min_length=1,max_length=500),p:Principal=Depends(require("admin"))):
+    return drop_seat_token(user_id,p,reason)

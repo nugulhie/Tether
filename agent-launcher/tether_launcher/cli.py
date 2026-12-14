@@ -414,5 +414,29 @@ def job_result(job_ref,run_id,part):
         run_id=done[0]["session_id"]
     sys.exit(show_result(jid,run_id,part))
 
+# --- Claude seat (servers with CLAUDE_AUTH=seat) -------------------------------------------
+
+@cli.command("claude-token")
+@click.option("--status",is_flag=True,help="Show whether a seat token is registered (its fingerprint only).")
+@click.option("--remove",is_flag=True,help="Delete your registered seat token from the server.")
+def claude_token(status,remove):
+    """Register your own Claude seat for `tether claude`.
+
+    Run `claude setup-token` and sign in with your company Claude account (Team or Enterprise); it prints a
+    token that starts with sk-ant-oat. Paste it here (it is not shown) or pipe it in. The server keeps it
+    encrypted; inside the sandbox Claude Code sees only a placeholder that works towards the company gateway."""
+    if status and remove: raise click.ClickException("give at most one of --status and --remove")
+    if status:
+        r=api("GET","/v1/claude/seat-token")
+        if r["claude_auth"]!="seat": click.echo("this server uses the company API key for Claude: no seat token needed"); return
+        click.echo(f"registered, fingerprint {r['fingerprint']}, {r['updated_at']}" if r["registered"] else "not registered: run `claude setup-token`, then `tether claude-token`")
+        return
+    if remove:
+        api("DELETE","/v1/claude/seat-token"); click.echo("seat token deleted"); return
+    token=(sys.stdin.read() if not sys.stdin.isatty() else click.prompt("Claude seat token (from `claude setup-token`)",hide_input=True)).strip()
+    if not token.startswith("sk-ant-oat"): raise click.ClickException("that is not a seat token: use what `claude setup-token` prints (sk-ant-oat...), not an API key")
+    r=api("PUT","/v1/claude/seat-token",json={"token":token})
+    click.echo(f"registered, fingerprint {r['fingerprint']}. `tether claude` now uses your own Claude seat.")
+
 main=cli
 if __name__=="__main__": cli()

@@ -44,6 +44,10 @@ GITHUB_ORG=
 LOCAL_INFERENCE_PORT=
 ANTHROPIC_API_KEY_FILE=
 OPENAI_API_KEY_FILE=
+# How Claude Code authenticates to Anthropic: key = the company API key above (billed to the company's Console
+# account); seat = each person's own Claude Team/Enterprise seat, registered with `tether claude-token` (then
+# ANTHROPIC_API_KEY_FILE may stay empty). Codex and the local model are not affected.
+CLAUDE_AUTH=key
 
 CONTENT_RETENTION_DAYS=90
 

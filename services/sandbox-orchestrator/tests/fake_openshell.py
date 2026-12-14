@@ -3,7 +3,7 @@
 import json, os, sys
 state, log = os.environ["FAKE_STATE"], os.environ["FAKE_LOG"]
 argv = sys.argv[1:]
-secret_env = {k: os.environ[k] for k in ("ANTHROPIC_AUTH_TOKEN", "TETHER_LLM_TOKEN", "TETHER_SESSION_TOKEN", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY") if k in os.environ}
+secret_env = {k: os.environ[k] for k in ("ANTHROPIC_AUTH_TOKEN", "TETHER_LLM_TOKEN", "TETHER_LLM_SESSION", "CLAUDE_CODE_OAUTH_TOKEN", "TETHER_SESSION_TOKEN", "GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY") if k in os.environ}
 # Non-interactive execs get stdin (the orchestrator passes data or /dev/null, never its own stdin).
 stdin = sys.stdin.read() if argv[:2] == ["sandbox", "exec"] and "--no-tty" in argv else None
 with open(log, "a") as f:

@@ -204,7 +204,12 @@ def main():
         "unreadable" if d is None else f"next update in {d} days", d)
 
     # Providers
+    seat = env.get("CLAUDE_AUTH") == "seat"
     for p, key in (("Anthropic", "ANTHROPIC_API_KEY"), ("OpenAI", "OPENAI_API_KEY")):
+        if p == "Anthropic" and seat:
+            # Each person's own Claude seat (tether claude-token); no company key is used for Claude.
+            add("providers", "Anthropic: each person's Claude seat", "ok", "CLAUDE_AUTH=seat")
+            continue
         add("providers", f"{p} key configured", "ok" if env.get(key) else "warn",
             "" if env.get(key) else f"{p} models answer 503 'not configured on this gateway'")
     add("providers", "local inference", "ok" if local else "warn", "configured" if local else "none (LOCAL_INFERENCE_PORT empty)")

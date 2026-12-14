@@ -4,6 +4,7 @@ The only route from agents to a model. Claude Code uses it via `ANTHROPIC_BASE_U
 
 ## What it accepts
 - **Credential:** an agent session token (`ast_…`), in `Authorization: Bearer` or `x-api-key`. In sandboxes it exists only as an OpenShell placeholder bound to this host (`openshell/profiles/tether-llm.yaml`).
+- **`CLAUDE_AUTH=seat` (Anthropic only):** the session token in `X-Tether-Session`, and the person's own Claude Team/Enterprise seat token (`claude setup-token`, registered with `tether claude-token`) in `Authorization`. Both are placeholders in the sandbox. The gateway forwards `Authorization` and `anthropic-beta` (with its OAuth value) unchanged and sends no company key; a session token in `Authorization` is refused, so it never leaves the company. `llm.request` records the seat's fingerprint (`seat_fingerprint`). OpenAI and the local models are unchanged.
 - **Source:** addresses in `SANDBOX_EGRESS_CIDRS`. `X-Forwarded-For` is honored only from `TRUSTED_PROXY_CIDRS`.
 - **Session check:** `POST /v1/sessions/introspect` on the Policy API, cached 15 s. Revoked, expired, superseded and production sessions are refused.
 - **Routes:**

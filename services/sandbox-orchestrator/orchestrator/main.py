@@ -64,6 +64,7 @@ class Ticket:
     agent: str
     workdir: str
     expires: float
+    seat: bool = False  # CLAUDE_AUTH=seat: Claude Code authenticates with the person's own seat
 
 
 @dataclass
@@ -164,7 +165,10 @@ async def provision(s: dict, credential_auth: dict, org: str, repo_name: str, ag
 
     async def credentials(profile):
         if profile == "tether-llm":
-            return {"ANTHROPIC_AUTH_TOKEN": token, "TETHER_LLM_TOKEN": token}
+            # TETHER_LLM_SESSION: the session token for X-Tether-Session; CLAUDE_CODE_OAUTH_TOKEN: the person's
+            # Claude seat (CLAUDE_AUTH=seat), else the session token again, unused (agents.KEY_LOGIN unsets it).
+            return {"ANTHROPIC_AUTH_TOKEN": token, "TETHER_LLM_TOKEN": token, "TETHER_LLM_SESSION": token,
+                    "CLAUDE_CODE_OAUTH_TOKEN": s.get("claude_seat_token") or token}
         if profile == "tether-policy":
             return {"TETHER_SESSION_TOKEN": token}
         if profile == "tether-aws":
@@ -222,7 +226,8 @@ async def launch(req: LaunchReq, request: Request):
                               "agent": req.agent, "repo": req.repo, "environment": req.environment})
     name, workdir, _ = await provision(s, {"Authorization": f"Bearer {user_token}"}, org, repo_name, req.agent)
     ticket = secrets.token_urlsafe(32)
-    state.tickets[ticket] = Ticket(s["user_id"], s["session_id"], s.get("device_id") or req.device_id, name, req.agent, workdir, time.monotonic() + TICKET_SECONDS)
+    state.tickets[ticket] = Ticket(s["user_id"], s["session_id"], s.get("device_id") or req.device_id, name, req.agent, workdir,
+                                   time.monotonic() + TICKET_SECONDS, seat=bool(s.get("claude_seat_token")))
     return {"session_id": s["session_id"], "sandbox_name": name, "policy_version": s["policy_version"], "ticket": ticket,
             "attach_path": "/v1/attach", "ticket_expires_in": TICKET_SECONDS}
 
@@ -235,7 +240,7 @@ async def attach(ws: WebSocket, ticket: str, rows: int = 24, cols: int = 80):
         await ws.close(code=4401)
         return
     await ws.accept()
-    argv, agent_env = agent_command(t.agent, env("LLM_GATEWAY_URL"), env("POLICY_API_PUBLIC_URL"))
+    argv, agent_env = agent_command(t.agent, env("LLM_GATEWAY_URL"), env("POLICY_API_PUBLIC_URL"), seat=t.seat)
     relay = Relay(openshell.exec_tty_argv(t.sandbox, argv, t.workdir, agent_env), rows, cols)
     await relay.start()
     state.relays[t.session_id] = relay

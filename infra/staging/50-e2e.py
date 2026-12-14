@@ -19,6 +19,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import os
 import secrets
 import sys
@@ -88,6 +89,18 @@ def person_token(user, groups=()):
     return (signing + b"." + sig).decode()
 
 
+def llm_credentials(s):
+    """tether-llm values as the orchestrator sets them, limited to what the installed profile declares: the upgrade
+    test runs these checks on the previous release too, whose profile may not have the seat credentials yet."""
+    values = {"ANTHROPIC_AUTH_TOKEN": s["session_token"], "TETHER_LLM_TOKEN": s["session_token"], "TETHER_LLM_SESSION": s["session_token"],
+              "CLAUDE_CODE_OAUTH_TOKEN": s.get("claude_seat_token") or s["session_token"]}
+    profile = Path("/opt/tether/current/profiles/tether-llm.yaml")
+    if profile.exists():
+        declared = set(re.findall(r"env_vars:\s*\[([A-Z_]+)\]", profile.read_text()))
+        values = {k: v for k, v in values.items() if k in declared}
+    return values
+
+
 def check(name, ok, detail=""):
     print(f"[{'ok' if ok else 'FAIL'}] {name}" + (f": {detail}" if detail and not ok else ""))
     if not ok:
@@ -121,6 +134,8 @@ async def refused(label, coro_factory, name):
 
 async def main():
     user = f"e2e-{secrets.token_hex(3)}"
+    if ENV.get("CLAUDE_AUTH") == "seat":  # claude sessions need the person's seat (made up here; coding_agent_checks)
+        api("PUT", "/v1/claude/seat-token", person_token(user), {"token": "sk-ant-oat01-tetherE2E" + secrets.token_hex(20)})
     status, s = api("POST", "/v1/agent/sessions", ENV["ORCHESTRATOR_TOKEN"],
                     {"user_token": person_token(user), "device_id": "staging", "agent": "claude",
                      "repo": "https://github.com/your-org/demo", "environment": "development"})
@@ -129,7 +144,7 @@ async def main():
         return
     name, providers = s["sandbox_name"], list(s["providers"])
     print(f"     session {s['session_id']} sandbox {name} policy {s['policy_id']} v{s['policy_version']}")
-    creds = {"tether-llm": {"ANTHROPIC_AUTH_TOKEN": s["session_token"], "TETHER_LLM_TOKEN": s["session_token"]},
+    creds = {"tether-llm": llm_credentials(s),
              "tether-policy": {"TETHER_SESSION_TOKEN": s["session_token"]},
              "github-org": {"GITHUB_TOKEN": "staging-placeholder", "GH_TOKEN": "staging-placeholder"}}
     labels = {"managed-by": "tether-staging-e2e", "session": s["session_id"]}
@@ -279,16 +294,31 @@ def job_checks():
 async def coding_agent_checks():
     """Claude Code and Codex as the orchestrator runs them (same argv and environment), non-interactively."""
     admin = person_token("e2e-admin", ["tether-admins"])
+    seat_install = ENV.get("CLAUDE_AUTH") == "seat"
     for agent, prompt_args, key in [("claude", ["-p", "Reply with exactly: TETHER-OK"], "ANTHROPIC_API_KEY"),
                                     ("codex", ["exec", "--skip-git-repo-check", "Reply with exactly: TETHER-OK"], "OPENAI_API_KEY")]:
+        person = person_token(f"e2e-{secrets.token_hex(3)}")
+        seat = seat_install and agent == "claude"
+        if seat:
+            # CLAUDE_AUTH=seat: the person registers a seat token first. This one is made up, so Anthropic refuses it
+            # (401); what is checked is that the real value, not the placeholder, left the gateway for this person.
+            fake_seat = "sk-ant-oat01-tetherE2E" + secrets.token_hex(20)
+            status, _ = api("POST", "/v1/agent/sessions", ENV["ORCHESTRATOR_TOKEN"],
+                            {"user_token": person, "device_id": "staging", "agent": "claude", "repo": "https://github.com/your-org/demo",
+                             "environment": "development"})
+            check("seat: claude session refused before the person registers a seat (409)", status == 409, status)
+            status, reg = api("PUT", "/v1/claude/seat-token", person, {"token": fake_seat})
+            check("seat: the person registers their seat token", status == 200, reg)
+            if status != 200:
+                continue
         status, s = api("POST", "/v1/agent/sessions", ENV["ORCHESTRATOR_TOKEN"],
-                        {"user_token": person_token(f"e2e-{secrets.token_hex(3)}"), "device_id": "staging", "agent": agent,
+                        {"user_token": person, "device_id": "staging", "agent": agent,
                          "repo": "https://github.com/your-org/demo", "environment": "development"})
         check(f"{agent}: session issued", status == 200, s)
         if status != 200:
             continue
         name, providers = s["sandbox_name"], list(s["providers"])
-        creds = {"tether-llm": {"ANTHROPIC_AUTH_TOKEN": s["session_token"], "TETHER_LLM_TOKEN": s["session_token"]},
+        creds = {"tether-llm": llm_credentials(s),
                  "tether-policy": {"TETHER_SESSION_TOKEN": s["session_token"]},
                  "github-org": {"GITHUB_TOKEN": "staging-placeholder", "GH_TOKEN": "staging-placeholder"}}
         with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
@@ -298,9 +328,23 @@ async def coding_agent_checks():
             for pname, profile in s["providers"].items():
                 await gw.upsert_provider(pname, profile, creds[profile])
             await gw.create_sandbox(name, AGENTS_IMAGE, policy_file, providers, {"managed-by": "tether-staging-e2e", "session": s["session_id"]})
-            argv, agent_env = agent_command(agent, f"https://{PLATFORM}")
+            argv, agent_env = agent_command(agent, f"https://{PLATFORM}", seat=seat)
+            if seat:
+                _, seen, _ = await gw.exec(name, ["sh", "-c", 'echo "$CLAUDE_CODE_OAUTH_TOKEN"'], "/workspace")
+                check("seat: the sandbox sees only a placeholder, not the seat token", fake_seat not in seen and seen.strip() != "", seen[:80])
             rc, out, err = await gw.exec(name, [*argv, *prompt_args], "/workspace", env=agent_env)
             tail = (out + err).strip()[-400:]
+            if seat:
+                status, ev = api("GET", "/v1/audit/events?limit=5000", admin)
+                mine = [e for e in (ev or {}).get("events", []) if e.get("metadata", {}).get("event_code") == "llm.request"
+                        and s["session_id"] in json.dumps(e)]
+                fps = {(e.get("unmapped") or {}).get("seat_fingerprint") for e in mine}
+                check("seat: the gateway sent this person's seat to Anthropic (fingerprint matches)", reg["fingerprint"] in fps,
+                      f"events={len(mine)} fingerprints={fps} rc={rc} {tail}")
+                check("seat: Anthropic answered the made-up seat itself (401 from upstream)",
+                      any((e.get("unmapped") or {}).get("status") == 401 for e in mine), f"rc={rc} {tail}")
+                api("DELETE", "/v1/claude/seat-token", person)
+                continue
             status, c = api("GET", f"/v1/audit/content?session_id={s['session_id']}", admin)
             recorded = status == 200 and any(x["direction"] == "request" for x in c["contents"])
             if ENV.get(key):

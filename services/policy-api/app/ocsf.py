@@ -45,6 +45,8 @@ EVENT_TYPES = {
     "agent.job.result.read": (API_ACTIVITY, 2, "Read"),
     "session.end": (API_ACTIVITY, 4, "Delete"),
     "auth.token.issue": (AUTHENTICATION, 1, "Logon"),
+    "claude.seat_token.set": (API_ACTIVITY, 3, "Update"),
+    "claude.seat_token.delete": (API_ACTIVITY, 4, "Delete"),
 }
 # Users and agent sessions report nothing: sandbox lifecycle is recorded by the orchestrator,
 # which is the only component that can create, attach to or delete sandboxes.

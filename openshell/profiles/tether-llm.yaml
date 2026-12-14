@@ -22,6 +22,19 @@ credentials:
     required: true
     auth_style: bearer
     header_name: authorization
+  # CLAUDE_AUTH=seat (services/llm-gateway): Claude Code sends the person's own Claude seat token as its bearer
+  # and the session token in X-Tether-Session. The orchestrator always sets both (the session token for the
+  # seat when the install uses the company key) and the agent's start command picks one (orchestrator/agents.py).
+  - name: claude_seat_token
+    env_vars: [CLAUDE_CODE_OAUTH_TOKEN]
+    required: true
+    auth_style: bearer
+    header_name: authorization
+  - name: session_header
+    env_vars: [TETHER_LLM_SESSION]
+    required: true
+    auth_style: header
+    header_name: x-tether-session
 endpoints:
   - host: llm-gateway.company.internal
     port: 443

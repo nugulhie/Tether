@@ -91,6 +91,7 @@ sudo nano /etc/tether/tether.conf
 | `GITHUB_ORG` | 에이전트가 작업할 GitHub 조직 |
 | `LOCAL_INFERENCE_PORT` | 자체 모델 엔진의 포트(예: Ollama `11434`). 없으면 비웁니다 |
 | `ANTHROPIC_API_KEY_FILE`, `OPENAI_API_KEY_FILE` | 회사 API 키가 든 파일 경로(6절). 없으면 비웁니다 |
+| `CLAUDE_AUTH` | Claude Code의 인증 방식. `key`(기본): 회사 API 키. `seat`: 직원마다 자기 Claude Team/Enterprise 좌석(6절) |
 | `CONTENT_RETENTION_DAYS` | 프롬프트와 응답을 보관할 기간(기본 90일) |
 | `POLICY_SIGNING_KEY_EXPORT` | USB에 만들 새 파일 경로(예: `/mnt/usb/policy-signing.key`). 이미 있는 파일이면 거부합니다 |
 | `FIREWALL` | `on`(권장) |
@@ -178,6 +179,16 @@ sudo sh -c 'umask 077; cat > /etc/tether/secrets/anthropic.key'   # 키를 붙�
 - `tether.conf`에 `ANTHROPIC_API_KEY_FILE=/etc/tether/secrets/anthropic.key`를 채우고 `tether-install`을 다시 실행하면 적용됩니다.
 - 키를 바꿀 때도 같은 방법을 씁니다.
 - 키를 넣지 않은 공급자는 "not configured"로 거부됩니다.
+
+### 직원마다 자기 Claude 좌석으로 쓰기(`CLAUDE_AUTH=seat`)
+회사가 Claude Team이나 Enterprise 좌석을 직원마다 갖고 있다면, 회사 API 키 대신 각자의 좌석으로 Claude Code를 쓰게 할 수 있습니다. 요금과 사용 한도는 그 사람의 좌석으로 계산되고, Anthropic 관리 화면에서도 사람별 사용량이 보입니다. Codex와 자체 모델은 그대로 회사 키와 서버를 씁니다.
+- `tether.conf`에 `CLAUDE_AUTH=seat`를 넣고 `tether-install`을 다시 실행합니다. 이때 `ANTHROPIC_API_KEY_FILE`은 비워도 됩니다.
+- 직원은 처음 한 번 `claude setup-token`으로 1년짜리 좌석 토큰을 만들어 `tether claude-token`으로 등록합니다(사용 매뉴얼). 등록 전에는 `tether claude`가 거부됩니다.
+- 토큰은 서버에 내용 보관과 같은 키로 암호화해 둡니다. 샌드박스 안의 Claude Code는 placeholder만 보고, 진짜 토큰은 회사 게이트웨이로 가는 요청에서만 들어갑니다. 게이트웨이는 승인, 가드레일, 내용 보관, 사용량 한도, 긴급 차단을 회사 키 방식과 똑같이 적용합니다.
+- 요청마다 어느 좌석이 쓰였는지 `llm.request` 이벤트에 토큰 지문(`seat_fingerprint`)이 남습니다. 등록한 토큰의 지문은 `GET /v1/admin/claude/seat-tokens`에서 봅니다.
+- **회사 계정만 쓰게 하는 것은 Anthropic 쪽에서 합니다.** Tether는 등록된 토큰이 회사 조직의 좌석인지 확인할 수 없습니다. 회사 Claude 조직의 관리 기능(도메인 캡처, SSO)으로 회사 이메일 계정이 회사 조직에만 속하게 하세요.
+- 퇴사나 분실: Claude 조직에서 그 사람의 좌석을 회수하면 토큰이 막힙니다. Tether에서는 `DELETE /v1/admin/claude/seat-tokens/<사람>?reason=...`로 등록을 지우고, 진행 중인 세션은 긴급 차단으로 끊습니다.
+- 계약 전에 Anthropic에 Team/Enterprise 좌석을 이 방식(사내 게이트웨이를 거친 Claude Code)으로 써도 되는지 확인하세요. 개인 플랜(Free, Pro, Max)의 토큰은 다른 제품에서 쓰는 것이 금지돼 있습니다.
 
 ## 7. 정책 바꾸기
 설치할 때 기본 정책 하나가 서명되어 들어갑니다. 허용 저장소는 `GITHUB_ORG`의 저장소이고, 인터넷은 github.com, pypi.org, npm만 열립니다. 바꾸려면 다음과 같이 합니다.

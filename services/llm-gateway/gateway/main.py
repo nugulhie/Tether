@@ -4,8 +4,13 @@
 - Accepts only an agent session token, and only from sandbox egress addresses. The
   session token is injected into the sandbox as an OpenShell provider credential and is
   never given to developer machines, so an agent running anywhere else has no model access.
-- Never forwards client credentials upstream. That includes a personal claude.ai login,
-  which Claude Code sends when ANTHROPIC_BASE_URL is set without a gateway credential.
+- Never forwards client credentials upstream, with one exception: CLAUDE_AUTH=seat. Then Anthropic
+  requests are authenticated with each person's own Claude Team/Enterprise seat: Claude Code sends the
+  seat's OAuth token (an OpenShell placeholder in the sandbox, substituted for this host only) in
+  Authorization, the session token travels in X-Tether-Session, and the gateway forwards Authorization
+  and the OAuth anthropic-beta value unchanged, as Claude Code's gateway protocol requires. Everything
+  else (session check, policy, guardrails, content store, limits) is the same. OpenAI and the local
+  models keep the company key and the session bearer.
 - Relays request bodies byte-for-byte and streams responses unbuffered, as Claude Code
   requires. It reads `model` for the policy check and usage for metering, without
   changing either.
@@ -96,9 +101,30 @@ def check_source(request: Request):
         raise HTTPException(403, "model access is only available from managed sandboxes")
 
 
-def session_token(request: Request) -> str:
+SESSION_HEADER = "x-tether-session"
+
+
+def seat_mode(provider: str) -> bool:
+    """CLAUDE_AUTH=seat: Anthropic requests use the person's own Claude seat, not the company key."""
+    return provider == "anthropic" and env("CLAUDE_AUTH", "key") == "seat"
+
+
+def bearer(request: Request) -> str:
     auth = request.headers.get("authorization", "")
-    token = auth[7:].strip() if auth.lower().startswith("bearer ") else request.headers.get("x-api-key", "").strip()
+    return auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+
+
+def session_token(request: Request, provider: str = "") -> str:
+    if seat_mode(provider):
+        token = request.headers.get(SESSION_HEADER, "").strip()
+        if not token.startswith("ast_"):
+            raise HTTPException(401, f"a company agent session token is required in {SESSION_HEADER}")
+        seat = bearer(request)
+        # The seat login is forwarded to Anthropic: never a session token (it would leave the company), never empty.
+        if not seat or seat.startswith("ast_") or request.headers.get("x-api-key"):
+            raise HTTPException(401, "a Claude seat login is required (tether claude-token)")
+        return token
+    token = bearer(request) or request.headers.get("x-api-key", "").strip()
     if not token.startswith("ast_"):
         # Includes personal OAuth tokens and provider API keys: never accepted, never forwarded.
         raise HTTPException(401, "a company agent session token is required")
@@ -305,6 +331,13 @@ def upstream_headers(provider: str, request: Request) -> dict:
             if k.lower().startswith("anthropic-") and k.lower() != "anthropic-beta":
                 h[k.lower()] = v
         h.setdefault("anthropic-version", "2023-06-01")
+        if seat_mode(provider):
+            # The person's seat authenticates: Authorization and anthropic-beta (with its OAuth value) go
+            # upstream unchanged, or Anthropic answers 401 (Claude Code gateway protocol).
+            if request.headers.get("anthropic-beta"):
+                h["anthropic-beta"] = request.headers["anthropic-beta"]
+            h["authorization"] = request.headers["authorization"]
+            return h
         # Forward capability values verbatim, except OAuth: only the company key authenticates.
         beta = [b.strip() for b in request.headers.get("anthropic-beta", "").split(",") if b.strip() and not b.strip().startswith("oauth-")]
         if beta:
@@ -387,7 +420,8 @@ async def audit(s: dict, provider: str, path: str, model, status: int, usage: di
     await report(s, "llm.request", f"{provider} {path} {status}", success=status < 400,
                  data={"provider": provider, "path": path, "model": model, "status": status, "stream": streaming,
                        "usage": usage, "duration_ms": int((time.monotonic() - started) * 1000), "repo": s.get("repo"),
-                       "request_id": request_id, "content_stored": content_stored, "guardrail": guardrail, "queue_ms": queue_ms})
+                       "request_id": request_id, "content_stored": content_stored, "guardrail": guardrail, "queue_ms": queue_ms,
+                       **({"seat_fingerprint": s["seat_fingerprint"]} if s.get("seat_fingerprint") else {})})
 
 
 async def post_event(body: dict):
@@ -458,9 +492,12 @@ async def proxy(provider: str, path: str, request: Request):
 
 async def relay_request(provider: str, p: dict, path: str, request: Request, held: Held):
     check_source(request)
-    s = await resolve_session(session_token(request))
+    s = await resolve_session(session_token(request, provider))
+    if seat_mode(provider):
+        # Which seat paid for the request: the same fingerprint the Policy API shows for the registered token.
+        s = {**s, "seat_fingerprint": hashlib.sha256(bearer(request).encode()).hexdigest()[:12]}
     rate_limit(s)
-    if p["key"] and not env(p["key"]).strip():
+    if p["key"] and not seat_mode(provider) and not env(p["key"]).strip():
         # No company key for this provider on this install: say so plainly, before anything is stored or sent
         # (an empty key would otherwise surface as an upstream 401 or an unreadable transport error).
         await report(s, "llm.denied", f"provider {provider} is not configured", {"provider": provider, "path": path}, success=False)

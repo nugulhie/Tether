@@ -8,6 +8,8 @@
 # -> monitoring-check.sh (metrics through the front, SIEM anchors) -> console-check.sh (web admin console).
 # TETHER_TEST_AUTH=oidc: sign-in with an IdP (AUTH_MODE=oidc) instead of personal certificates. A test IdP
 # (infra/testvm/test-idp.py) runs in the VM as a container on 10.0.2.15:9000, like an IdP outside the server.
+# TETHER_TEST_CLAUDE_AUTH=seat: Claude through each person's own seat (CLAUDE_AUTH=seat); the e2e registers a
+# made-up seat token and checks that its real value, not the sandbox's placeholder, reached Anthropic.
 # Exit status: 0 only if the install, the self-check and every e2e check pass.
 set -euo pipefail
 src=${1:?directory with the signed bundle}; v=${2:?version}; fp=${3:?release key fingerprint (RELEASE_KEY_SHA256)}
@@ -73,6 +75,8 @@ if [ "$AUTH" = oidc ]; then
 else
   conf="AUTH_MODE=mtls TETHER_ADMIN_USERS=admin"
 fi
+# Only when asked: installers before CLAUDE_AUTH existed refuse unknown settings (upgrade-test.sh installs those).
+[ -z "${TETHER_TEST_CLAUDE_AUTH:-}" ] || conf="$conf CLAUDE_AUTH=$TETHER_TEST_CLAUDE_AUTH"
 
 step "copy and check the bundle before unpacking"
 copy "$src/tether-$v.tar" "$src/tether-$v.tar.sha256" "$src/tether-$v.tar.sha256.sig" "$src/tether-$v/release-key.pub"
