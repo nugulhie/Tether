@@ -1,85 +1,124 @@
-<!DOCTYPE html>
-<html lang="ko">
+<!doctype html>
+<html lang="ko" data-type="software" data-radius="sharp" data-ground="sky" data-buttons="solid" data-motion>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tether 설치 안내서</title>
-<meta name="claude:search" content="Tether 설치 안내서입니다. 고객사 서버 한 대에 설치 묶음을 확인하고 설정 파일을 쓰고 설치하는 절차, 관리자와 직원 등록, 외부 모델 키와 직원별 Claude·ChatGPT 좌석, 정책 변경, 설치 뒤 운영, 문제 해결을 단계와 명령 예시로 설명합니다. 회색 바탕에 코발트색 강조의 문서 페이지입니다.">
+<meta name="claude:search" content="Tether 설치 안내서: 고객사 서버 한 대에 설치 묶음을 확인하고 설정 파일을 쓰고 설치하는 절차, 관리자와 직원 등록, 외부 모델 키와 직원별 Claude·ChatGPT 좌석, 정책 변경, 설치 뒤 운영, 문제 해결. 카탈로그와 같은 회색과 코발트색의 문서 페이지.">
+<meta name="description" content="고객사 서버 한 대에 Tether를 설치하는 절차: 묶음 확인, 설정, 설치, 등록, 좌석, 정책, 문제 해결.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Tether 설치 안내서">
+<meta property="og:description" content="에이전트는 관리형 샌드박스 안에서만 모델과 회사 코드에 닿습니다. 로드맵 17개 중 11개 완료.">
+<meta property="og:image" content="https://nugulhie.github.io/Tether/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#eef0f3">
+<link rel="canonical" href="https://nugulhie.github.io/Tether/guide.html">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..700&family=IBM+Plex+Sans+KR:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&family=IBM+Plex+Sans+KR:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
 <style>
-/* The catalog's system (nugulhie.github.io/Tether) and the structure guide's: ground #eef0f3, ink, cobalt #1f2de6.
-   A manual: the two paths (employee, administrator) as the picture, then task sections with commands to copy. */
-:root{color-scheme:light dark;
-  --bg:light-dark(#eef0f3,#0e0f11);--panel:light-dark(#ffffff,#17181b);--ink:light-dark(#0b0c0e,#eef0f3);--muted:light-dark(#5d6470,#9aa0aa);
-  --line:light-dark(#d6dae1,#2a2d33);--accent:light-dark(#1f2de6,#8f98ff);--tint:light-dark(#e4e7fd,#1c2150);
-  --term:light-dark(#0b0c0e,#050607);--term-ink:#e6e8ec;--term-dim:#8b919c;--warn:light-dark(#c4242b,#ff8a80);
-  --font:"Schibsted Grotesk","IBM Plex Sans KR",system-ui,sans-serif;--mono:"JetBrains Mono","IBM Plex Sans KR",ui-monospace,Menlo,monospace}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-html{scroll-padding-top:72px}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--font);overflow-x:clip;-webkit-font-smoothing:antialiased}
-.bar{display:flex;align-items:center;gap:10px;height:64px;padding:0 max(5vw,16px);border-bottom:1px solid var(--line);font-size:20px;letter-spacing:-.03em}
-.mark{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:3px;background:var(--accent);color:#fff;font-size:13px;letter-spacing:0}
-.crumb{color:var(--muted);font-size:15px;letter-spacing:0}
-.toc{position:sticky;top:0;z-index:5;background:color-mix(in oklab,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
-.toc div{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px);display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
-.toc a{flex:none;color:var(--muted);text-decoration:none;font-size:14px;padding:12px 10px;border-bottom:2px solid transparent}
-.toc a:hover,.toc a:focus-visible{color:var(--ink);border-color:var(--accent);outline:none}
-.toc .sep{flex:none;width:1px;background:var(--line);margin:10px 6px}
-main{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px) 72px}
-section{padding-top:64px}
-h1{font-size:clamp(34px,4.4vw,52px);line-height:1.05;font-weight:400;letter-spacing:-.04em;margin:48px 0 16px;text-wrap:balance}
-h2{font-size:clamp(26px,2.6vw,34px);line-height:1.1;font-weight:400;letter-spacing:-.035em;margin:0 0 10px;text-wrap:balance}
-h3{font-size:18px;font-weight:500;margin:28px 0 8px}
-p{margin:0 0 12px}.lede{font-size:18px;color:var(--muted);max-width:66ch}.prose{max-width:72ch}
-.who{display:inline-block;font-size:13px;color:var(--accent);background:var(--tint);border-radius:3px;padding:2px 8px;margin-bottom:12px}
-code{font-family:var(--mono);font-size:.86em;background:var(--tint);padding:1px 5px;border-radius:3px}
-a{color:var(--accent)}
-ul{padding-left:20px;margin:0 0 12px}li{margin:4px 0}
-.paths{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:14px;margin-top:32px}
-.path{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:20px 22px}
-.path h2{font-size:22px;margin-bottom:14px}
-.steps{list-style:none;margin:0;padding:0;display:grid;gap:8px;counter-reset:s}
-.steps li{counter-increment:s;display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;align-items:center;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:6px}
-.steps li::before{content:counter(s);display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;font-size:13px}
-.steps b{font-weight:500}.steps span{display:block;color:var(--muted);font-size:14px}
-.steps a{font-size:14px;text-decoration:none;white-space:nowrap;padding:10px 4px}
-.code{position:relative;background:var(--term);color:var(--term-ink);border-radius:8px;margin:12px 0 16px}
-.code pre{margin:0;padding:16px 18px;padding-top:40px;overflow-x:auto;font:13.5px/1.65 var(--mono)}
-.code .c{color:var(--term-dim)}.code .o{color:#9fe0a6}
-.code code{background:none;padding:0;color:inherit}
-.copy{position:absolute;top:8px;right:8px;font:12px var(--font);color:var(--term-ink);background:#ffffff1a;border:1px solid #ffffff26;border-radius:4px;padding:4px 10px;min-height:28px;cursor:pointer}
-.copy:hover{background:#ffffff2e}.copy:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.tbl{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;margin:12px 0 16px}
-table{border-collapse:collapse;width:100%;font-size:15px}
-th,td{text-align:left;padding:10px 16px;border-bottom:1px solid var(--line);vertical-align:top}
-th{font-weight:400;font-size:13px;color:var(--muted);background:color-mix(in oklab,var(--ink) 3%,var(--panel))}
-tr:last-child td{border-bottom:0}
-.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:14px;margin-top:8px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px 20px}
-.card h3{margin-top:0}
-.note{background:var(--tint);border-radius:6px;padding:12px 16px;font-size:15px;margin:12px 0;max-width:80ch}
-.note.warn{background:color-mix(in oklab,var(--warn) 10%,var(--panel));box-shadow:inset 3px 0 0 var(--warn)}
-.part{margin-top:72px;padding-top:24px;border-top:2px solid var(--ink);display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
-.part b{font-size:clamp(28px,3vw,40px);font-weight:400;letter-spacing:-.04em}.part span{color:var(--muted)}
-footer{color:var(--muted);font-size:14px;border-top:1px solid var(--line);margin-top:64px;padding-top:18px}
-@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:grid;grid-template-columns:76px minmax(0,1fr);gap:10px;border:0;padding:3px 14px}.stack td::before{content:attr(data-l);color:var(--muted);font:13px/1.6 var(--font)}.stack td:empty{display:none}.steps li{grid-template-columns:28px minmax(0,1fr)}.steps a{grid-column:2;padding:4px 0}}
+:root {
+  --p-bg: #eef0f3; --p-surface: #e2e5ea; --p-ink: #0b0c0e; --p-muted: #5d6470;
+  --p-accent: #1f2de6; --p-accent-ink: #ffffff; --p-action: #1f2de6; --p-action-ink: #ffffff;
+  --p-inv-bg: #0b0c0e; --p-inv-surface: #17181a; --p-inv-ink: #eef0f3; --p-inv-muted: #8e8f92;
+  --p-inv-accent: #eef0f3; --p-inv-accent-ink: #0b0c0e; --p-inv-action: #eef0f3; --p-inv-action-ink: #0b0c0e;
+  --font-display: "Schibsted Grotesk", "IBM Plex Sans KR", system-ui, sans-serif;
+  --font-text: "Schibsted Grotesk", "IBM Plex Sans KR", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "IBM Plex Sans KR", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 400;
+  --display-tracking: -0.035em;
+  --display-tracking-xl: -0.042em;
+  --ly-scale: 0.98;
+}
 </style>
-<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<style>
+  h1, h2, h3, p, li, td { word-break: keep-all; }
+  .doc { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 9fr); gap: var(--s-8); padding-top: 136px; padding-bottom: 96px; }
+  .doc__toc { top: 104px !important; }
+  .doc__toc { position: sticky; top: 88px; align-self: start; display: grid; gap: 2px; font-size: 14px; }
+  .doc__toc b { font-weight: 500; font-size: 13px; color: var(--p-muted); margin-bottom: var(--s-2); }
+  .doc__toc a { color: var(--p-muted); text-decoration: none; padding: 6px 0 6px 12px; border-left: 2px solid color-mix(in oklab, var(--p-ink) 10%, transparent); }
+  .doc__toc a:hover, .doc__toc a:focus-visible { color: var(--p-ink); border-color: var(--p-accent); outline: none; }
+  .doc__back { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--p-accent); text-decoration: none; margin-bottom: var(--s-5); }
+  .doc__back:hover { text-decoration: underline; }
+  .doc__body { max-width: 860px; min-width: 0; }
+  .doc__body code { overflow-wrap: anywhere; }
+  .doc__body h1 { font: var(--display-weight) clamp(40px, 5vw, 72px)/1.02 var(--font-display); letter-spacing: var(--display-tracking-xl); margin: 0 0 var(--s-5); }
+  .doc__body .lede { font-size: var(--t-lead, 19px); line-height: 1.6; color: var(--p-muted); max-width: 62ch; }
+  .doc__body section { padding-top: 56px; scroll-margin-top: 88px; }
+  .doc__body h2 { font: var(--display-weight) clamp(28px, 3vw, 40px)/1.08 var(--font-display); letter-spacing: var(--display-tracking); margin: 0 0 var(--s-4); padding-top: var(--s-4); border-top: 1px solid color-mix(in oklab, var(--p-ink) 14%, transparent); }
+  .doc__body h3 { font-size: 19px; font-weight: 500; margin: var(--s-7) 0 var(--s-3); }
+  .doc__body p, .doc__body li { font-size: 16px; line-height: 1.7; }
+  .doc__body p { margin: 0 0 var(--s-3); max-width: 72ch; }
+  .doc__body ul, .doc__body ol { margin: 0 0 var(--s-4); padding-left: 22px; max-width: 72ch; }
+  .doc__body li { margin: 4px 0; }
+  .doc__body ul { list-style: disc; } .doc__body ul ul { list-style: circle; } .doc__body ol { list-style: decimal; }
+  .doc__body li::marker { color: var(--p-muted); }
+  .doc__body b { font-weight: 500; }
+  .doc__body a { color: var(--p-accent); }
+  .doc__body code { font: 400 .86em/1 var(--font-mono); background: color-mix(in oklab, var(--p-accent) 9%, var(--p-bg)); padding: 2px 5px; border-radius: 3px; }
+  .doc__body .code { position: relative; background: #0f1115; color: #d9dde3; border-radius: var(--r-md, 6px); margin: var(--s-4) 0 var(--s-5); box-shadow: 0 16px 36px -24px rgb(0 0 0 / .6); }
+  .doc__body .code pre { margin: 0; padding: 44px 20px 18px; overflow-x: auto; font: 400 13.5px/1.7 var(--font-mono); }
+  .doc__body .code code { background: none; padding: 0; color: inherit; }
+  .doc__body .code .c { color: #9aa2b1; }
+  .doc__body .copy { position: absolute; top: 10px; right: 10px; font: 500 12px var(--font-text); color: #d9dde3; background: #ffffff14; border: 1px solid #ffffff26; border-radius: 4px; padding: 5px 10px; min-height: 28px; cursor: pointer; transition: background .15s, transform .1s; }
+  .doc__body .copy:hover { background: #ffffff2a; } .doc__body .copy:active { transform: translateY(1px); }
+  .doc__body .tbl { overflow-x: auto; background: #fff; border-radius: var(--r-md, 6px); box-shadow: 0 0 0 1px rgb(0 0 0 / .07); margin: var(--s-4) 0 var(--s-5); }
+  .doc__body table { border-collapse: collapse; width: 100%; font-size: 15px; color: #16181a; }
+  .doc__body th, .doc__body td { text-align: left; padding: 11px 16px; border-bottom: 1px solid rgb(0 0 0 / .06); vertical-align: top; line-height: 1.55; }
+  .doc__body th { font-weight: 500; font-size: 13px; color: #5d6470; }
+  .doc__body tr:last-child td { border-bottom: 0; }
+  .doc__body td code { white-space: nowrap; }
+  @media (max-width: 1023px) { .doc { grid-template-columns: minmax(0, 1fr); gap: var(--s-5); padding-top: 112px; } .doc__toc { display: none; } }
+  @media (max-width: 600px) {
+    .doc__body table { font-size: 14px; } .tstack thead { display: none; }
+    .tstack tr { display: grid; padding-block: 10px; border-bottom: 1px solid rgb(0 0 0 / .06); }
+    .tstack td { display: block; position: relative; border: 0; padding: 3px 14px 3px 92px; }
+    .tstack td::before { content: attr(data-l); position: absolute; left: 14px; top: 4px; width: 70px; color: #5d6470; font-size: 13px; }
+    .doc__body td code { white-space: normal; }
+  }
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.tstack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
-<header class="bar"><a href="index.html" style="display:inline-flex;align-items:center;gap:10px;color:inherit;text-decoration:none"><span class="mark" aria-hidden="true">T</span>Tether</a> <span class="crumb">/ 설치 안내서</span></header>
-<nav class="toc" aria-label="목차"><div><a href="#s1">받는 것</a><a href="#s2">준비</a><a href="#s3">묶음 확인</a><a href="#s4">설정 파일 작성</a><a href="#s5">설치</a><a href="#s6">관리자와 직원 등록</a><a href="#s7">외부 모델 API 키</a><a href="#s8">정책 바꾸기</a><a href="#s9">설치한 뒤</a><a href="#s10">문제 해결</a><a href="#s11">이 버전의 제한</a></div></nav>
-<main>
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#doc">본문으로 건너뛰기</a>
+    <a class="nav__logo" href="index.html"><span class="mark mark--initial" aria-hidden="true">T</span>Tether</a>
+    <nav class="nav__links" aria-label="주 메뉴">
+      <div class="nav__item"><a class="nav__link" href="index.html#audit">감사 검증</a></div>
+      <div class="nav__item"><a class="nav__link" href="index.html#control">통제 지점</a></div>
+      <div class="nav__item"><a class="nav__link" href="index.html#history">개발 기록</a></div>
+      <div class="nav__item"><a class="nav__link" href="index.html#faq">질문</a></div>
+      <div class="nav__item"><a class="nav__link" href="guide.html" aria-current="page">설치 안내서</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="index.html#status">진척 현황 보기</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="메뉴">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+<main id="doc">
+  <div class="wrap doc">
+    <nav class="doc__toc" aria-label="목차"><b>목차</b><a href="#s1">받는 것</a><a href="#s2">준비</a><a href="#s3">묶음 확인</a><a href="#s4">설정 파일 작성</a><a href="#s5">설치</a><a href="#s6">관리자와 직원 등록</a><a href="#s7">외부 모델 API 키</a><a href="#s8">정책 바꾸기</a><a href="#s9">설치한 뒤</a><a href="#s10">문제 해결</a><a href="#s11">이 버전의 제한</a></nav>
+    <article class="doc__body">
+      <a class="doc__back" href="index.html">← 카탈로그로 돌아가기</a>
+
 <section id="start" style="padding-top:0">
 <h1>Tether 설치 안내서</h1>
 <p class="lede">고객사 서버 한 대에 Tether를 설치하는 절차입니다. 서버 관리자가 이 문서만 보고 하루 안에 끝낼 수 있게 썼습니다. 설치 프로그램이 무엇을 하는지는 설치 프로그램 설계(<code>docs/install-design.md</code>)에, 설치한 뒤의 백업·업그레이드·복구는 운영 문서(<code>docs/operations.md</code>)에 있습니다. 보안팀 심사용 자료(구조, 데이터, 키, 위협 모델, 남은 위험)는 보안 백서(<code>docs/security-whitepaper.md</code>)에 있습니다.</p>
 </section>
 <section id="s1">
 <h2>0. 받는 것</h2>
-<div class="tbl"><table class="stack"><thead><tr><th>파일</th><th>내용</th></tr></thead><tbody><tr><td><code>tether-&lt;버전&gt;.tar</code></td><td>설치 묶음(이미지, OpenShell, 설치 프로그램, 직원 Mac용 <code>tether</code> 도구). 인터넷 없이 설치됩니다</td></tr><tr><td><code>tether-&lt;버전&gt;.tar.sha256</code></td><td>묶음의 SHA-256</td></tr><tr><td><code>tether-&lt;버전&gt;.tar.sha256.sig</code></td><td>위 파일에 대한 저희 서명</td></tr><tr><td><code>release-key.pub</code></td><td>서명 확인용 공개키</td></tr></tbody></table></div>
+<div class="tbl"><table class="tstack"><thead><tr><th>파일</th><th>내용</th></tr></thead><tbody><tr><td><code>tether-&lt;버전&gt;.tar</code></td><td>설치 묶음(이미지, OpenShell, 설치 프로그램, 직원 Mac용 <code>tether</code> 도구). 인터넷 없이 설치됩니다</td></tr><tr><td><code>tether-&lt;버전&gt;.tar.sha256</code></td><td>묶음의 SHA-256</td></tr><tr><td><code>tether-&lt;버전&gt;.tar.sha256.sig</code></td><td>위 파일에 대한 저희 서명</td></tr><tr><td><code>release-key.pub</code></td><td>서명 확인용 공개키</td></tr></tbody></table></div>
 <p class="prose"><b>릴리스 키 지문</b>입니다. 이 문서로 받은 값과 맞춰 봅니다. 묶음과 같은 경로로 온 값은 믿지 마세요.</p>
 <div class="code"><pre>51866508be4d844c9c3ac388f66fd18dac2ba16d058c5382ae30c8ed8820cabd</pre></div>
 </section>
@@ -173,7 +212,7 @@ tar -xf tether-&lt;버전&gt;.tar</pre></div>
 <p class="prose">고객사가 채우는 파일은 <code>/etc/tether/tether.conf</code> 하나입니다. 비밀 값은 넣지 않습니다. API 키는 파일 경로로 적습니다.</p>
 <div class="code"><pre>sudo install -D -m 644 tether-&lt;버전&gt;/install/tether.conf.example /etc/tether/tether.conf
 sudo nano /etc/tether/tether.conf</pre></div>
-<div class="tbl"><table class="stack"><thead><tr><th>항목</th><th>넣을 값</th></tr></thead><tbody><tr><td><code>RELEASE_KEY_SHA256</code></td><td>0절의 지문. 묶음의 공개키가 이 값과 다르면 설치하지 않습니다</td></tr><tr><td><code>TETHER_ADDRESS</code></td><td>직원이 접속할 이 서버의 IP 주소</td></tr><tr><td><code>TETHER_HOSTNAME</code></td><td>DNS 이름. 없으면 비웁니다</td></tr><tr><td><code>AUTH_MODE</code></td><td><code>oidc</code>(회사 계정) 또는 <code>mtls</code>(개인 인증서). 1절 참고</td></tr><tr><td><code>OIDC_ISSUER</code></td><td>oidc: IdP의 issuer 주소(예: <code>https://accounts.google.com</code>)</td></tr><tr><td><code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code></td><td>oidc: 1절에서 등록한 앱의 값. 보안 비밀이 없는 IdP는 비웁니다</td></tr><tr><td><code>OIDC_HOSTED_DOMAINS</code></td><td>oidc: 로그인을 허용할 Google Workspace 도메인(쉼표로 구분). Google이면 필수</td></tr><tr><td><code>OIDC_SCOPE</code></td><td>oidc: 비우면 기본값. Google이면 설치 프로그램이 알아서 맞춥니다</td></tr><tr><td><code>OIDC_GROUPS_CLAIM</code>, <code>ADMIN_GROUPS</code></td><td>oidc: 그룹으로 관리자를 정할 때 그룹 claim 이름(기본 <code>groups</code>)과 관리자 그룹</td></tr><tr><td><code>DEVICE_CERTIFICATES</code></td><td>oidc: <code>on</code>이면 직원 Mac마다 기기 인증서도 있어야 접속됩니다(기본 <code>off</code>)</td></tr><tr><td><code>TETHER_ADMIN_USERS</code></td><td>관리자(쉼표로 구분). oidc는 로그인 이메일, mtls는 인증서 이름(5절에서 이 이름으로 발급)</td></tr><tr><td><code>SINGLE_ADMIN_APPROVAL</code></td><td>관리자가 한 명뿐이면 <code>1</code>(자기 작업도 승인할 수 있고, 기록에 남습니다). 아니면 <code>0</code></td></tr><tr><td><code>GITHUB_ORG</code></td><td>에이전트가 작업할 GitHub 조직</td></tr><tr><td><code>LOCAL_INFERENCE_PORT</code></td><td>자체 모델 엔진의 포트(예: Ollama <code>11434</code>). 없으면 비웁니다</td></tr><tr><td><code>ANTHROPIC_API_KEY_FILE</code>, <code>OPENAI_API_KEY_FILE</code></td><td>회사 API 키가 든 파일 경로(6절). 없으면 비웁니다</td></tr><tr><td><code>CLAUDE_AUTH</code></td><td>Claude Code의 인증 방식. <code>key</code>(기본): 회사 API 키. <code>seat</code>: 직원마다 자기 Claude Team/Enterprise 좌석(6절)</td></tr><tr><td><code>CODEX_AUTH</code></td><td>Codex의 인증 방식. <code>key</code>(기본): 회사 API 키. <code>seat</code>: 직원마다 자기 ChatGPT 로그인(6절)</td></tr><tr><td><code>CODEX_SEAT_WORKSPACES</code>, <code>CODEX_SEAT_PLANS</code></td><td><code>CODEX_AUTH=seat</code>일 때 허용할 ChatGPT 워크스페이스 id와 요금제(쉼표로 구분, 예: <code>business,enterprise</code>). 비우면 모두 허용</td></tr><tr><td><code>CONTENT_RETENTION_DAYS</code></td><td>프롬프트와 응답을 보관할 기간(기본 90일)</td></tr><tr><td><code>POLICY_SIGNING_KEY_EXPORT</code></td><td>USB에 만들 새 파일 경로(예: <code>/mnt/usb/policy-signing.key</code>). 이미 있는 파일이면 거부합니다</td></tr><tr><td><code>FIREWALL</code></td><td><code>on</code>(권장)</td></tr><tr><td><code>ADMIN_NETWORKS</code></td><td>SSH와 443을 허용할 대역(예: <code>10.0.0.0/24,10.0.5.0/24</code>). 비우면 <code>TETHER_ADDRESS</code>가 속한 대역입니다</td></tr></tbody></table></div>
+<div class="tbl"><table class="tstack"><thead><tr><th>항목</th><th>넣을 값</th></tr></thead><tbody><tr><td><code>RELEASE_KEY_SHA256</code></td><td>0절의 지문. 묶음의 공개키가 이 값과 다르면 설치하지 않습니다</td></tr><tr><td><code>TETHER_ADDRESS</code></td><td>직원이 접속할 이 서버의 IP 주소</td></tr><tr><td><code>TETHER_HOSTNAME</code></td><td>DNS 이름. 없으면 비웁니다</td></tr><tr><td><code>AUTH_MODE</code></td><td><code>oidc</code>(회사 계정) 또는 <code>mtls</code>(개인 인증서). 1절 참고</td></tr><tr><td><code>OIDC_ISSUER</code></td><td>oidc: IdP의 issuer 주소(예: <code>https://accounts.google.com</code>)</td></tr><tr><td><code>OIDC_CLIENT_ID</code>, <code>OIDC_CLIENT_SECRET</code></td><td>oidc: 1절에서 등록한 앱의 값. 보안 비밀이 없는 IdP는 비웁니다</td></tr><tr><td><code>OIDC_HOSTED_DOMAINS</code></td><td>oidc: 로그인을 허용할 Google Workspace 도메인(쉼표로 구분). Google이면 필수</td></tr><tr><td><code>OIDC_SCOPE</code></td><td>oidc: 비우면 기본값. Google이면 설치 프로그램이 알아서 맞춥니다</td></tr><tr><td><code>OIDC_GROUPS_CLAIM</code>, <code>ADMIN_GROUPS</code></td><td>oidc: 그룹으로 관리자를 정할 때 그룹 claim 이름(기본 <code>groups</code>)과 관리자 그룹</td></tr><tr><td><code>DEVICE_CERTIFICATES</code></td><td>oidc: <code>on</code>이면 직원 Mac마다 기기 인증서도 있어야 접속됩니다(기본 <code>off</code>)</td></tr><tr><td><code>TETHER_ADMIN_USERS</code></td><td>관리자(쉼표로 구분). oidc는 로그인 이메일, mtls는 인증서 이름(5절에서 이 이름으로 발급)</td></tr><tr><td><code>SINGLE_ADMIN_APPROVAL</code></td><td>관리자가 한 명뿐이면 <code>1</code>(자기 작업도 승인할 수 있고, 기록에 남습니다). 아니면 <code>0</code></td></tr><tr><td><code>GITHUB_ORG</code></td><td>에이전트가 작업할 GitHub 조직</td></tr><tr><td><code>LOCAL_INFERENCE_PORT</code></td><td>자체 모델 엔진의 포트(예: Ollama <code>11434</code>). 없으면 비웁니다</td></tr><tr><td><code>ANTHROPIC_API_KEY_FILE</code>, <code>OPENAI_API_KEY_FILE</code></td><td>회사 API 키가 든 파일 경로(6절). 없으면 비웁니다</td></tr><tr><td><code>CLAUDE_AUTH</code></td><td>Claude Code의 인증 방식. <code>key</code>(기본): 회사 API 키. <code>seat</code>: 직원마다 자기 Claude Team/Enterprise 좌석(6절)</td></tr><tr><td><code>CODEX_AUTH</code></td><td>Codex의 인증 방식. <code>key</code>(기본): 회사 API 키. <code>seat</code>: 직원마다 자기 ChatGPT 로그인(6절)</td></tr><tr><td><code>CODEX_SEAT_WORKSPACES</code>, <code>CODEX_SEAT_PLANS</code></td><td><code>CODEX_AUTH=seat</code>일 때 허용할 ChatGPT 워크스페이스 id와 요금제(쉼표로 구분, 예: <code>business,enterprise</code>). 비우면 모두 허용</td></tr><tr><td><code>CONTENT_RETENTION_DAYS</code></td><td>프롬프트와 응답을 보관할 기간(기본 90일)</td></tr><tr><td><code>POLICY_SIGNING_KEY_EXPORT</code></td><td>USB에 만들 새 파일 경로(예: <code>/mnt/usb/policy-signing.key</code>). 이미 있는 파일이면 거부합니다</td></tr><tr><td><code>FIREWALL</code></td><td><code>on</code>(권장)</td></tr><tr><td><code>ADMIN_NETWORKS</code></td><td>SSH와 443을 허용할 대역(예: <code>10.0.0.0/24,10.0.5.0/24</code>). 비우면 <code>TETHER_ADDRESS</code>가 속한 대역입니다</td></tr></tbody></table></div>
 </section>
 <section id="s5">
 <h2>4. 설치</h2>
@@ -326,7 +365,7 @@ sudo tether-admin policy publish ~/policies /mnt/usb/policy-signing.key</pre></d
 </section>
 <section id="s10">
 <h2>9. 문제 해결</h2>
-<div class="tbl"><table class="stack"><thead><tr><th>메시지</th><th>원인과 조치</th></tr></thead><tbody><tr><td><code>release key fingerprint ... is not RELEASE_KEY_SHA256</code></td><td>지문을 잘못 옮겼거나 묶음이 바뀌었습니다. 0절의 값과 다시 맞춰 보고, 그래도 다르면 설치하지 말고 연락하세요</td></tr><tr><td><code>Ubuntu 24.04 required</code>, <code>at least 4 CPUs</code>, <code>at least 8 GiB memory</code></td><td>1절의 서버 조건을 확인합니다</td></tr><tr><td><code>the kernel has no Landlock LSM</code></td><td>Ubuntu 24.04 기본 커널을 씁니다. 직접 만든 커널이면 Landlock을 켭니다</td></tr><tr><td><code>Docker Engine is not installed</code>, <code>Docker Engine 28 or later required</code></td><td>1절의 "미리 설치할 것"을 확인합니다</td></tr><tr><td><code>TETHER_ADDRESS ... is not an address of this host</code></td><td>서버의 실제 IP를 적습니다(<code>ip -4 addr</code>로 확인)</td></tr><tr><td><code>port 443 is in use</code></td><td>443을 쓰는 다른 웹 서버를 멈춥니다</td></tr><tr><td><code>the inference engine ... listens beyond 127.0.0.1</code></td><td>엔진이 127.0.0.1에만 열리게 설정합니다(Ollama: <code>OLLAMA_HOST=127.0.0.1</code>)</td></tr><tr><td><code>... does not exist (mount the USB stick?)</code></td><td>USB를 마운트하고 <code>POLICY_SIGNING_KEY_EXPORT</code> 경로를 확인합니다</td></tr><tr><td><code>your SSH address ... is outside ...</code></td><td>사무실 대역에서 접속하거나, <code>ADMIN_NETWORKS</code>에 지금 접속한 대역을 넣습니다</td></tr><tr><td><code>Tether ... is installed here; to move to ... use ./install/tether-upgrade</code></td><td>다른 버전이 이미 설치돼 있습니다. 운영 문서(<code>docs/operations.md</code>) 3절을 보세요</td></tr><tr><td>설치 직후 SSH가 끊김</td><td>5분 뒤 방화벽이 저절로 풀립니다. 다시 접속해 <code>ADMIN_NETWORKS</code>를 고친 뒤 <code>tether-install</code>을 다시 실행합니다</td></tr></tbody></table></div>
+<div class="tbl"><table class="tstack"><thead><tr><th>메시지</th><th>원인과 조치</th></tr></thead><tbody><tr><td><code>release key fingerprint ... is not RELEASE_KEY_SHA256</code></td><td>지문을 잘못 옮겼거나 묶음이 바뀌었습니다. 0절의 값과 다시 맞춰 보고, 그래도 다르면 설치하지 말고 연락하세요</td></tr><tr><td><code>Ubuntu 24.04 required</code>, <code>at least 4 CPUs</code>, <code>at least 8 GiB memory</code></td><td>1절의 서버 조건을 확인합니다</td></tr><tr><td><code>the kernel has no Landlock LSM</code></td><td>Ubuntu 24.04 기본 커널을 씁니다. 직접 만든 커널이면 Landlock을 켭니다</td></tr><tr><td><code>Docker Engine is not installed</code>, <code>Docker Engine 28 or later required</code></td><td>1절의 "미리 설치할 것"을 확인합니다</td></tr><tr><td><code>TETHER_ADDRESS ... is not an address of this host</code></td><td>서버의 실제 IP를 적습니다(<code>ip -4 addr</code>로 확인)</td></tr><tr><td><code>port 443 is in use</code></td><td>443을 쓰는 다른 웹 서버를 멈춥니다</td></tr><tr><td><code>the inference engine ... listens beyond 127.0.0.1</code></td><td>엔진이 127.0.0.1에만 열리게 설정합니다(Ollama: <code>OLLAMA_HOST=127.0.0.1</code>)</td></tr><tr><td><code>... does not exist (mount the USB stick?)</code></td><td>USB를 마운트하고 <code>POLICY_SIGNING_KEY_EXPORT</code> 경로를 확인합니다</td></tr><tr><td><code>your SSH address ... is outside ...</code></td><td>사무실 대역에서 접속하거나, <code>ADMIN_NETWORKS</code>에 지금 접속한 대역을 넣습니다</td></tr><tr><td><code>Tether ... is installed here; to move to ... use ./install/tether-upgrade</code></td><td>다른 버전이 이미 설치돼 있습니다. 운영 문서(<code>docs/operations.md</code>) 3절을 보세요</td></tr><tr><td>설치 직후 SSH가 끊김</td><td>5분 뒤 방화벽이 저절로 풀립니다. 다시 접속해 <code>ADMIN_NETWORKS</code>를 고친 뒤 <code>tether-install</code>을 다시 실행합니다</td></tr></tbody></table></div>
 <p class="prose">해결되지 않으면 <code>sudo tether-doctor --json</code>의 결과와 설치 출력을 보내 주세요.</p>
 </section>
 <section id="s11">
@@ -341,8 +380,30 @@ sudo tether-admin policy publish ~/policies /mnt/usb/policy-signing.key</pre></d
 <li>사내 Git 서버(GitLab, Gitea 등)는 아직 지원하지 않습니다. 그래서 인터넷이 없는 서버에서는 작업 실행을 쓸 수 없습니다. 샌드박스, 정책, 감사, 자체 모델은 인터넷 없이 동작합니다.
 </li></ul>
 </section>
-<footer>2026년 12월 15일 기준. 원문은 저장소의 <code>docs/install-guide.md</code>입니다. 제품 소개와 진척 현황은 <a href="index.html">Tether 카탈로그</a>에 있습니다.</footer>
+
+
+      <p style="margin-top:var(--s-9, 72px)"><a class="btn btn--primary" href="index.html">카탈로그로 돌아가기</a></p>
+    </article>
+  </div>
 </main>
+<footer class="footer closing footer--dark ground-inverse" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="footer__mark" href="index.html#top">Tether</a>
+          <p class="footer__lede">회사 서버에 설치하는 AI 코딩 에이전트 관제 플랫폼.</p>
+        </div>
+        <div class="span-2 start-9 footer__col"><h3>제품</h3><ul><li><a href="index.html#audit">감사 검증</a></li><li><a href="index.html#control">통제 지점</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>기록</h3><ul><li><a href="index.html#history">개발 기록</a></li><li><a href="index.html#faq">질문</a></li><li><a href="guide.html">설치 안내서</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 Tether · Apache License 2.0</span>
+        <span>제품 이름과 로고는 각 소유자의 상표입니다.</span>
+      </div>
+    </div>
+  </div>
+</footer>
 <script>
 {
   const skip = /^(Open |Logged in)/;
@@ -361,5 +422,7 @@ sudo tether-admin policy publish ~/policies /mnt/usb/policy-signing.key</pre></d
   }
 }
 </script>
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
 </body>
 </html>
