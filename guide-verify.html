@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="ko" data-type="software" data-radius="sharp" data-ground="sky" data-buttons="solid" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>2. 묶음 확인 · Tether 설치 안내서</title>
+<meta name="claude:search" content="Tether 설치 안내서 위키의 2. 묶음 확인 페이지: 풀기 전에 서명과 해시를 확인하는 명령. 카탈로그와 같은 회색과 코발트색 디자인에 왼쪽 목차와 검색이 있는 문서 페이지.">
+<meta name="description" content="풀기 전에 서명과 해시를 확인하는 명령">
+<meta property="og:type" content="website">
+<meta property="og:title" content="2. 묶음 확인 · Tether 설치 안내서">
+<meta property="og:description" content="에이전트는 관리형 샌드박스 안에서만 모델과 회사 코드에 닿습니다. 로드맵 17개 중 11개 완료.">
+<meta property="og:image" content="https://nugulhie.github.io/Tether/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#eef0f3">
+<link rel="canonical" href="https://nugulhie.github.io/Tether/guide-verify.html">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&family=IBM+Plex+Sans+KR:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<style>
+:root {
+  --p-bg: #eef0f3; --p-surface: #e2e5ea; --p-ink: #0b0c0e; --p-muted: #5d6470;
+  --p-accent: #1f2de6; --p-accent-ink: #ffffff; --p-action: #1f2de6; --p-action-ink: #ffffff;
+  --p-inv-bg: #0b0c0e; --p-inv-surface: #17181a; --p-inv-ink: #eef0f3; --p-inv-muted: #8e8f92;
+  --p-inv-accent: #eef0f3; --p-inv-accent-ink: #0b0c0e; --p-inv-action: #eef0f3; --p-inv-action-ink: #0b0c0e;
+  --font-display: "Schibsted Grotesk", "IBM Plex Sans KR", system-ui, sans-serif;
+  --font-text: "Schibsted Grotesk", "IBM Plex Sans KR", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "IBM Plex Sans KR", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 400;
+  --display-tracking: -0.035em;
+  --display-tracking-xl: -0.042em;
+  --ly-scale: 0.98;
+}
+</style>
+<style>
+  h1, h2, h3, p, li, td { word-break: keep-all; }
+  .wk { display: grid; grid-template-columns: 248px minmax(0, 1fr) 200px; gap: 56px; padding-top: 120px; padding-bottom: 96px; align-items: start; }
+  .wk-side, .wk-toc { position: sticky; top: 96px; max-height: calc(100vh - 112px); overflow-y: auto; scrollbar-width: thin; }
+  .wk-side { display: grid; gap: 20px; padding-right: 4px; }
+  .wk-search { position: relative; }
+  .wk-search input { width: 100%; height: 44px; padding: 0 40px 0 12px; font: 400 15px var(--font-text); color: var(--p-ink); background: #fff; border: 1px solid color-mix(in oklab, var(--p-ink) 16%, transparent); border-radius: 6px; }
+  .wk-search input:focus { outline: 2px solid var(--p-accent); outline-offset: 1px; border-color: transparent; }
+  .wk-search kbd { position: absolute; right: 10px; top: 12px; font: 500 12px var(--font-mono); color: var(--p-muted); border: 1px solid color-mix(in oklab, var(--p-ink) 16%, transparent); border-radius: 4px; padding: 1px 6px; pointer-events: none; }
+  .wk-search ul { position: absolute; z-index: 20; left: 0; width: min(440px, calc(100vw - 32px)); top: 50px; list-style: none; margin: 0; padding: 6px; background: #fff; border-radius: 8px; box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 20px 44px -20px rgb(0 0 0 / .45); }
+  .wk-search li a { display: grid; gap: 2px; padding: 9px 10px; border-radius: 5px; text-decoration: none; color: #16181a; font-size: 13px; line-height: 1.45; }
+  .wk-search li a:hover, .wk-search li a:focus-visible { background: color-mix(in oklab, var(--p-accent) 9%, #fff); outline: none; }
+  .wk-search li b { font-weight: 500; font-size: 14px; color: var(--p-accent); }
+  .wk-search li span { color: #5d6470; }
+  .wk-search li.none { padding: 10px; font-size: 14px; color: #5d6470; }
+  .wk-home { font-weight: 500; font-size: 15px; color: var(--p-ink); text-decoration: none; padding: 6px 0; }
+  .wk-group b { display: block; font-weight: 500; font-size: 12px; letter-spacing: .04em; color: var(--p-muted); margin-bottom: 6px; }
+  .wk-group ol { list-style: none; margin: 0; padding: 0; display: grid; }
+  .wk-group a, .wk-toc a { display: flex; gap: 10px; align-items: baseline; font-size: 14px; line-height: 1.4; color: var(--p-muted); text-decoration: none; padding: 7px 10px; border-left: 2px solid color-mix(in oklab, var(--p-ink) 10%, transparent); transition: color .15s, border-color .15s; }
+  .wk-group a i { font: 400 12px var(--font-mono); font-style: normal; color: color-mix(in oklab, var(--p-muted) 70%, transparent); min-width: 14px; }
+  .wk-group a:hover, .wk-group a:focus-visible, .wk-toc a:hover, .wk-toc a:focus-visible { color: var(--p-ink); border-color: var(--p-ink); outline: none; }
+  .wk-group a[aria-current="page"] { color: var(--p-accent); border-color: var(--p-accent); font-weight: 500; background: color-mix(in oklab, var(--p-accent) 7%, transparent); }
+  .wk-home[aria-current="page"] { color: var(--p-accent); }
+  .wk-toc b { display: block; font-weight: 500; font-size: 12px; letter-spacing: .04em; color: var(--p-muted); margin-bottom: 6px; }
+  .wk-toc a { font-size: 13px; padding: 5px 10px; }
+  .wk-main { min-width: 0; max-width: 780px; }
+  .wk-crumb { display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; color: var(--p-muted); margin-bottom: 20px; }
+  .wk-crumb a { color: var(--p-muted); text-decoration: none; } .wk-crumb a:hover { color: var(--p-accent); text-decoration: underline; }
+  .wk-main h1 { font: var(--display-weight) clamp(36px, 4.4vw, 60px)/1.04 var(--font-display); letter-spacing: var(--display-tracking-xl); margin: 0 0 20px; }
+  .wk-main .lede { font-size: 19px; line-height: 1.6; color: var(--p-muted); max-width: 62ch; margin-bottom: 8px; }
+  .wk-main h2 { font: var(--display-weight) clamp(24px, 2.4vw, 30px)/1.15 var(--font-display); letter-spacing: var(--display-tracking); margin: 48px 0 14px; padding-top: 14px; border-top: 1px solid color-mix(in oklab, var(--p-ink) 12%, transparent); scroll-margin-top: 96px; }
+  .wk-main h3 { font-size: 19px; font-weight: 500; margin: 32px 0 12px; }
+  .wk-main p, .wk-main li { font-size: 16px; line-height: 1.7; }
+  .wk-main p { margin: 0 0 14px; max-width: 72ch; }
+  .wk-main ul, .wk-main ol { margin: 0 0 18px; padding-left: 22px; max-width: 72ch; }
+  .wk-main ul { list-style: disc; } .wk-main ul ul { list-style: circle; } .wk-main ol { list-style: decimal; }
+  .wk-main li { margin: 4px 0; } .wk-main li::marker { color: var(--p-muted); }
+  .wk-main b { font-weight: 500; }
+  .wk-main a { color: var(--p-accent); }
+  .wk-main code { font: 400 .86em/1 var(--font-mono); background: color-mix(in oklab, var(--p-accent) 9%, var(--p-bg)); padding: 2px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+  .wk-main .code { position: relative; background: #0f1115; color: #d9dde3; border-radius: 6px; margin: 16px 0 22px; box-shadow: 0 16px 36px -24px rgb(0 0 0 / .6); }
+  .wk-main .code pre { margin: 0; padding: 44px 20px 18px; overflow-x: auto; font: 400 13.5px/1.7 var(--font-mono); }
+  .wk-main .code code { background: none; padding: 0; color: inherit; overflow-wrap: normal; }
+  .wk-main .code .c { color: #9aa2b1; }
+  .wk-main .copy { position: absolute; top: 10px; right: 10px; font: 500 12px var(--font-text); color: #d9dde3; background: #ffffff14; border: 1px solid #ffffff26; border-radius: 4px; padding: 5px 10px; min-height: 28px; cursor: pointer; transition: background .15s, transform .1s; }
+  .wk-main .copy:hover { background: #ffffff2a; } .wk-main .copy:active { transform: translateY(1px); }
+  .wk-main .tbl { overflow-x: auto; background: #fff; border-radius: 6px; box-shadow: 0 0 0 1px rgb(0 0 0 / .07); margin: 16px 0 22px; }
+  .wk-main table { border-collapse: collapse; width: 100%; font-size: 15px; color: #16181a; }
+  .wk-main th, .wk-main td { text-align: left; padding: 11px 16px; border-bottom: 1px solid rgb(0 0 0 / .06); vertical-align: top; line-height: 1.55; }
+  .wk-main th { font-weight: 500; font-size: 13px; color: #5d6470; }
+  .wk-main tr:last-child td { border-bottom: 0; }
+  .wk-main td code { white-space: nowrap; overflow-wrap: normal; }
+  .wk-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 64px; }
+  .wk-pager a { display: grid; gap: 4px; padding: 16px 18px; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .07); text-decoration: none; color: #16181a; transition: transform .15s, box-shadow .15s; }
+  .wk-pager a:hover, .wk-pager a:focus-visible { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--p-accent), 0 14px 30px -20px rgb(0 0 0 / .4); outline: none; }
+  .wk-pager span { font-size: 13px; color: #5d6470; } .wk-pager b { font-weight: 500; font-size: 16px; color: var(--p-accent); }
+  .wk-pager .next { grid-column: 2; text-align: right; }
+  .wk-cards { list-style: none; padding: 0; margin: 28px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; max-width: none; }
+  .wk-cards li { margin: 0; }
+  .wk-cards a { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 2px 12px; height: 100%; padding: 16px 18px; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .07); text-decoration: none; color: #16181a; transition: transform .15s, box-shadow .15s; }
+  .wk-cards a:hover, .wk-cards a:focus-visible { transform: translateY(-2px); box-shadow: 0 0 0 1px var(--p-accent), 0 14px 30px -20px rgb(0 0 0 / .4); outline: none; }
+  .wk-cards i { grid-row: span 2; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--p-accent); color: #fff; font: 500 13px var(--font-mono); font-style: normal; }
+  .wk-cards b { font-weight: 500; font-size: 16px; } .wk-cards span { font-size: 14px; line-height: 1.5; color: #5d6470; }
+  .wk-grouphead { font-weight: 500; font-size: 13px; letter-spacing: .04em; color: var(--p-muted); margin: 40px 0 0; }
+  .wk-main .wk-cards { list-style: none; padding: 0; }
+  .wk-main a.btn { color: var(--p-action-ink); text-decoration: none; }
+  .wk-menu { display: none; }
+  @media (max-width: 1279px) { .wk { grid-template-columns: 232px minmax(0, 1fr); gap: 48px; } .wk-toc { display: none; } }
+  @media (max-width: 1023px) {
+    .wk { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 96px; }
+    .wk-side { position: static; max-height: none; overflow: visible; margin-bottom: 28px; }
+    .wk-side .wk-group, .wk-side .wk-home { display: none; }
+    .wk-menu { display: block; } .wk-menu summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; min-height: 44px; padding: 0 14px; background: #fff; border-radius: 6px; box-shadow: 0 0 0 1px rgb(0 0 0 / .08); font-size: 15px; font-weight: 500; }
+    .wk-menu summary::-webkit-details-marker { display: none; }
+    .wk-menu summary::after { content: "+"; font-weight: 400; color: var(--p-muted); } .wk-menu[open] summary::after { content: "−"; }
+    .wk-menu .wk-group { display: block; margin-top: 16px; }
+  }
+  @media (max-width: 600px) {
+    .wk-main table { font-size: 14px; } .tstack thead { display: none; }
+    .tstack tr { display: grid; padding-block: 10px; border-bottom: 1px solid rgb(0 0 0 / .06); }
+    .tstack td { display: block; border: 0; padding: 3px 14px; }
+    .tstack td::before { display: none; }
+    .tstack td:first-child { padding-bottom: 6px; font-weight: 500; }
+    .tstack td:first-child code { overflow-wrap: anywhere; word-break: break-all; }
+    .wk-main td code { white-space: normal; overflow-wrap: anywhere; }
+    .wk-pager { grid-template-columns: minmax(0, 1fr); } .wk-pager .next { grid-column: 1; }
+  }
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.tstack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#doc">본문으로 건너뛰기</a>
+    <a class="nav__logo" href="index.html"><span class="mark mark--initial" aria-hidden="true">T</span>Tether</a>
+    <nav class="nav__links" aria-label="주 메뉴">
+      <div class="nav__item"><a class="nav__link" href="index.html#audit">감사 검증</a></div>
+      <div class="nav__item"><a class="nav__link" href="index.html#control">통제 지점</a></div>
+      <div class="nav__item"><a class="nav__link" href="index.html#history">개발 기록</a></div>
+      <div class="nav__item"><a class="nav__link" href="index.html#faq">질문</a></div>
+      <div class="nav__item"><a class="nav__link" href="guide.html" aria-current="page">설치 안내서</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="index.html#status">진척 현황 보기</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="메뉴">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+<main id="doc">
+  <div class="wrap wk">
+    <aside class="wk-side" aria-label="설치 안내서 목차">
+      <div class="wk-search" role="search"><input type="search" placeholder="안내서 검색" aria-label="안내서 검색"><kbd aria-hidden="true">/</kbd><ul hidden></ul></div>
+      <a class="wk-home" href="guide.html">설치 안내서 처음</a>
+      <div class="wk-group"><b>설치 전</b><ol><li><a href="guide-files.html"><i>0</i>받는 것</a></li><li><a href="guide-prepare.html"><i>1</i>준비</a></li><li><a href="guide-verify.html" aria-current="page"><i>2</i>묶음 확인</a></li></ol></div><div class="wk-group"><b>설치</b><ol><li><a href="guide-config.html"><i>3</i>설정 파일 작성</a></li><li><a href="guide-install.html"><i>4</i>설치</a></li><li><a href="guide-people.html"><i>5</i>관리자와 직원 등록</a></li><li><a href="guide-models.html"><i>6</i>외부 모델 API 키</a></li><li><a href="guide-policy.html"><i>7</i>정책 바꾸기</a></li></ol></div><div class="wk-group"><b>설치 뒤</b><ol><li><a href="guide-after.html"><i>8</i>설치한 뒤</a></li><li><a href="guide-trouble.html"><i>9</i>문제 해결</a></li><li><a href="guide-limits.html"><i>·</i>이 버전의 제한</a></li></ol></div>
+      <details class="wk-menu"><summary>설치 안내서 목차</summary><a class="wk-home" style="display:block;margin-top:12px" href="guide.html">설치 안내서 처음</a><div class="wk-group"><b>설치 전</b><ol><li><a href="guide-files.html"><i>0</i>받는 것</a></li><li><a href="guide-prepare.html"><i>1</i>준비</a></li><li><a href="guide-verify.html" aria-current="page"><i>2</i>묶음 확인</a></li></ol></div><div class="wk-group"><b>설치</b><ol><li><a href="guide-config.html"><i>3</i>설정 파일 작성</a></li><li><a href="guide-install.html"><i>4</i>설치</a></li><li><a href="guide-people.html"><i>5</i>관리자와 직원 등록</a></li><li><a href="guide-models.html"><i>6</i>외부 모델 API 키</a></li><li><a href="guide-policy.html"><i>7</i>정책 바꾸기</a></li></ol></div><div class="wk-group"><b>설치 뒤</b><ol><li><a href="guide-after.html"><i>8</i>설치한 뒤</a></li><li><a href="guide-trouble.html"><i>9</i>문제 해결</a></li><li><a href="guide-limits.html"><i>·</i>이 버전의 제한</a></li></ol></div></details>
+    </aside>
+    <article class="wk-main">
+      <nav class="wk-crumb" aria-label="위치"><a href="index.html">Tether</a><span aria-hidden="true">›</span><a href="guide.html">설치 안내서</a><span aria-hidden="true">›</span><span>설치 전</span></nav>
+<h1>2. 묶음 확인(풀기 전에)</h1>
+
+<p class="prose">파일을 서버의 한 디렉터리에 옮긴 뒤 실행합니다.</p>
+<div class="code"><pre>openssl pkey -pubin -in release-key.pub -outform DER | sha256sum<span class="c">     # 0절의 지문과 같은지 확인</span>
+openssl pkeyutl -verify -pubin -inkey release-key.pub -rawin \
+  -in tether-&lt;버전&gt;.tar.sha256 -sigfile tether-&lt;버전&gt;.tar.sha256.sig<span class="c">  # Signature Verified Successfully</span>
+sha256sum -c tether-&lt;버전&gt;.tar.sha256<span class="c">                                # tether-&lt;버전&gt;.tar: OK</span>
+tar -xf tether-&lt;버전&gt;.tar</pre></div>
+<ul class="prose">
+<li>셋 중 하나라도 다르면 <b>풀지 말고</b> 저희에게 연락하세요.
+</li>
+<li>설치 프로그램도 시작할 때 묶음 안의 모든 파일을 다시 검증합니다.
+</li></ul>
+
+<nav class="wk-pager" aria-label="이전, 다음"><a class="prev" href="guide-prepare.html"><span>← 이전</span><b>1. 준비</b></a><a class="next" href="guide-config.html"><span>다음 →</span><b>3. 설정 파일 작성</b></a></nav>
+    </article>
+    <nav class="wk-toc" aria-label="이 페이지"></nav>
+  </div>
+</main>
+<footer class="footer closing footer--dark ground-inverse" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="footer__mark" href="index.html#top">Tether</a>
+          <p class="footer__lede">회사 서버에 설치하는 AI 코딩 에이전트 관제 플랫폼.</p>
+        </div>
+        <div class="span-2 start-9 footer__col"><h3>제품</h3><ul><li><a href="index.html#audit">감사 검증</a></li><li><a href="index.html#control">통제 지점</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>기록</h3><ul><li><a href="index.html#history">개발 기록</a></li><li><a href="index.html#faq">질문</a></li><li><a href="guide.html">설치 안내서</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 Tether · Apache License 2.0</span>
+        <span>제품 이름과 로고는 각 소유자의 상표입니다.</span>
+      </div>
+    </div>
+  </div>
+</footer>
+<script>
+{
+  const skip = /^(Open |Logged in)/;
+  for (const box of document.querySelectorAll('.code')) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'copy'; b.textContent = '복사';
+    b.addEventListener('click', async () => {
+      const lines = box.querySelector('pre').innerText.split('\n')
+        .filter(l => !skip.test(l.trim()) && !l.trim().startsWith('#'))
+        .map(l => l.replace(/\s+#\s.*$/, '')).filter(l => l.trim());
+      try { await navigator.clipboard.writeText(lines.join('\n')); b.textContent = '복사됨'; }
+      catch { b.textContent = '복사 안 됨'; }
+      setTimeout(() => { b.textContent = '복사'; }, 1600);
+    });
+    box.prepend(b);
+  }
+}
+</script>
+<script src="guide-search.js"></script>
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+</body>
+</html>
