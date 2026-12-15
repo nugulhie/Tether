@@ -9,8 +9,12 @@
   seat's OAuth token (an OpenShell placeholder in the sandbox, substituted for this host only) in
   Authorization, the session token travels in X-Tether-Session, and the gateway forwards Authorization
   and the OAuth anthropic-beta value unchanged, as Claude Code's gateway protocol requires. Everything
-  else (session check, policy, guardrails, content store, limits) is the same. OpenAI and the local
-  models keep the company key and the session bearer.
+  else (session check, policy, guardrails, content store, limits) is the same.
+- CODEX_AUTH=seat: OpenAI requests are authenticated with each person's own ChatGPT login (Codex signed in
+  with ChatGPT). Nothing changes in the sandbox: Codex sends the session token as with the company key. The
+  gateway asks the Policy API for the person's current access token (the Policy API alone holds and refreshes
+  the login; it never enters a sandbox) and sends the request to ChatGPT's Codex backend (CODEX_UPSTREAM)
+  with it and the ChatGPT workspace id. The local models always keep the gateway's own credentials.
 - Relays request bodies byte-for-byte and streams responses unbuffered, as Claude Code
   requires. It reads `model` for the policy check and usage for metering, without
   changing either.
@@ -66,11 +70,13 @@ PROVIDERS = {
 FORWARD_RESPONSE = ("content-type", "retry-after", "x-should-retry", "request-id", "x-request-id")
 FORWARD_RESPONSE_PREFIXES = ("anthropic-ratelimit-", "x-ratelimit-", "openai-")
 SESSION_CACHE_SECONDS = 15
+CODEX_UPSTREAM = "https://chatgpt.com/backend-api/codex"  # where Codex itself sends requests when signed in with ChatGPT
 
 # Overridable in tests.
 upstream_transport = None
 policy_transport = None
 _sessions: dict[str, tuple[float, dict]] = {}
+_codex_seats: dict[str, tuple[float, dict]] = {}
 _rate: dict[str, list[float]] = {}
 _inflight: dict[str, int] = {}  # user_id -> model requests in progress
 
@@ -107,6 +113,37 @@ SESSION_HEADER = "x-tether-session"
 def seat_mode(provider: str) -> bool:
     """CLAUDE_AUTH=seat: Anthropic requests use the person's own Claude seat, not the company key."""
     return provider == "anthropic" and env("CLAUDE_AUTH", "key") == "seat"
+
+
+def codex_seat_mode(provider: str) -> bool:
+    """CODEX_AUTH=seat: OpenAI requests use the person's own ChatGPT login, not the company key."""
+    return provider == "openai" and env("CODEX_AUTH", "key") == "seat"
+
+
+def any_seat_mode(provider: str) -> bool:
+    return seat_mode(provider) or codex_seat_mode(provider)
+
+
+async def codex_seat(s: dict) -> dict:
+    """The person's ChatGPT access token and workspace, from the Policy API (which refreshes it). Cached
+    briefly, like sessions: a deleted seat stops working within SESSION_CACHE_SECONDS."""
+    hit = _codex_seats.get(s["user_id"])
+    if hit and hit[0] > time.monotonic():
+        return hit[1]
+    try:
+        async with httpx.AsyncClient(timeout=60, transport=policy_transport) as c:
+            r = await c.post(f"{env('POLICY_API', 'http://localhost:8080')}/v1/codex/seat/access", json={"user_id": s["user_id"]},
+                             headers={"Authorization": f"Bearer {env('LLM_GATEWAY_TOKEN')}"})
+    except httpx.HTTPError:
+        raise HTTPException(503, "the Codex login could not be read now")
+    if r.status_code in (403, 409):
+        _codex_seats.pop(s["user_id"], None)
+        raise HTTPException(403, r.json().get("detail", "no usable Codex login: run `tether codex-login`"))
+    if r.status_code != 200:
+        raise HTTPException(502, "the Codex login could not be refreshed now")
+    seat = r.json()
+    _codex_seats[s["user_id"]] = (time.monotonic() + SESSION_CACHE_SECONDS, seat)
+    return seat
 
 
 def bearer(request: Request) -> str:
@@ -291,6 +328,13 @@ def requested_model(body: bytes):
     return model[:200] if isinstance(model, str) else None
 
 
+def stream_requested(body: bytes) -> bool:
+    try:
+        return json.loads(body).get("stream") is True
+    except (ValueError, AttributeError):
+        return False
+
+
 def check_model(s: dict, provider: str, body: bytes):
     allowed = ((s.get("llm") or {}).get(provider) or {}).get("models") or []
     if not allowed:
@@ -322,7 +366,7 @@ def upstream_client(provider: str) -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=timeout, transport=upstream_transport, verify=ctx)
 
 
-def upstream_headers(provider: str, request: Request) -> dict:
+def upstream_headers(provider: str, request: Request, codex: dict | None = None) -> dict:
     h = {"content-type": request.headers.get("content-type", "application/json"), "accept": request.headers.get("accept", "*/*"),
          # Identity encoding keeps relayed bytes readable for metering.
          "accept-encoding": "identity"}
@@ -348,6 +392,11 @@ def upstream_headers(provider: str, request: Request) -> dict:
     else:
         if request.headers.get("openai-beta"):
             h["openai-beta"] = request.headers["openai-beta"]
+        if codex:
+            # The person's ChatGPT login, as Codex itself sends it; never the session token.
+            h["authorization"] = f"Bearer {codex['access_token']}"
+            h["chatgpt-account-id"] = codex["account_id"]
+            return h
         h["authorization"] = f"Bearer {env('OPENAI_API_KEY')}"
     return h
 
@@ -421,7 +470,8 @@ async def audit(s: dict, provider: str, path: str, model, status: int, usage: di
                  data={"provider": provider, "path": path, "model": model, "status": status, "stream": streaming,
                        "usage": usage, "duration_ms": int((time.monotonic() - started) * 1000), "repo": s.get("repo"),
                        "request_id": request_id, "content_stored": content_stored, "guardrail": guardrail, "queue_ms": queue_ms,
-                       **({"seat_fingerprint": s["seat_fingerprint"]} if s.get("seat_fingerprint") else {})})
+                       **({"seat_fingerprint": s["seat_fingerprint"]} if s.get("seat_fingerprint") else {}),
+                       **({"seat_workspace": s["seat_workspace"]} if s.get("seat_workspace") else {})})
 
 
 async def post_event(body: dict):
@@ -496,8 +546,19 @@ async def relay_request(provider: str, p: dict, path: str, request: Request, hel
     if seat_mode(provider):
         # Which seat paid for the request: the same fingerprint the Policy API shows for the registered token.
         s = {**s, "seat_fingerprint": hashlib.sha256(bearer(request).encode()).hexdigest()[:12]}
+    codex = None
+    if codex_seat_mode(provider):
+        try:
+            codex = await codex_seat(s)
+        except HTTPException as e:
+            await report(s, "llm.denied", e.detail, {"provider": provider, "path": path, "seat": "codex"}, success=False)
+            return JSONResponse(error_body(provider, "permission_error" if e.status_code == 403 else "api_error", e.detail), status_code=e.status_code)
+        s = {**s, "seat_fingerprint": codex["fingerprint"], "seat_workspace": codex["account_id"]}
     rate_limit(s)
-    if p["key"] and not seat_mode(provider) and not env(p["key"]).strip():
+    if codex and request.method == "GET":
+        # ChatGPT's Codex backend lists models in its own format; Codex with a provider base URL does not ask.
+        return JSONResponse({"object": "list", "data": []})
+    if p["key"] and not any_seat_mode(provider) and not env(p["key"]).strip():
         # No company key for this provider on this install: say so plainly, before anything is stored or sent
         # (an empty key would otherwise surface as an upstream 401 or an unreadable transport error).
         await report(s, "llm.denied", f"provider {provider} is not configured", {"provider": provider, "path": path}, success=False)
@@ -551,7 +612,10 @@ async def relay_request(provider: str, p: dict, path: str, request: Request, hel
     started = time.monotonic()
     client = upstream_client(provider)
     upstream = env(*p["upstream"]).rstrip("/")
-    req = client.build_request(request.method, upstream + path, params=request.query_params, headers=upstream_headers(provider, request),
+    upstream_path = path
+    if codex:
+        upstream, upstream_path = env("CODEX_UPSTREAM", CODEX_UPSTREAM).rstrip("/"), path.removeprefix("/v1")
+    req = client.build_request(request.method, upstream + upstream_path, params=request.query_params, headers=upstream_headers(provider, request, codex),
                                content=body if request.method == "POST" else None)
     try:
         r = await client.send(req, stream=True)
@@ -560,6 +624,9 @@ async def relay_request(provider: str, p: dict, path: str, request: Request, hel
         return JSONResponse({"type": "error", "error": {"type": "api_error", "message": f"upstream unreachable: {e}"}}, status_code=502)
     headers = {k: v for k, v in r.headers.items() if k.lower() in FORWARD_RESPONSE or k.lower().startswith(FORWARD_RESPONSE_PREFIXES)}
     streaming = r.headers.get("content-type", "").startswith("text/event-stream")
+    if codex and r.status_code == 200 and not r.headers.get("content-type") and stream_requested(body):
+        # ChatGPT's Codex backend sends its event stream without a content type: name it, for the client and the meter.
+        headers["content-type"], streaming = "text/event-stream", True
     meter = Meter(streaming)
     captured, limit = bytearray(), content_limit()
     scanner = gr.OutputScanner(guards if request.method == "POST" else None, streaming)

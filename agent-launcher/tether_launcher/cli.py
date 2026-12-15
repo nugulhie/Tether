@@ -1,4 +1,4 @@
-import base64,json,os,signal,ssl,subprocess,sys,threading,time,click,httpx
+import base64,json,os,shutil,signal,ssl,subprocess,sys,tempfile,threading,time,click,httpx
 from pathlib import Path
 HOME=Path.home()/".tether"; TOKEN_FILE=HOME/"token.json"
 def user_config_path(): return HOME/"config.json"  # written by `tether setup`
@@ -437,6 +437,50 @@ def claude_token(status,remove):
     if not token.startswith("sk-ant-oat"): raise click.ClickException("that is not a seat token: use what `claude setup-token` prints (sk-ant-oat...), not an API key")
     r=api("PUT","/v1/claude/seat-token",json={"token":token})
     click.echo(f"registered, fingerprint {r['fingerprint']}. `tether claude` now uses your own Claude seat.")
+
+# --- Codex seat (servers with CODEX_AUTH=seat) -------------------------------------------
+
+def codex_status(r):
+    if not r["registered"]: return "not registered: run `tether codex-login`"
+    line=f"registered: ChatGPT plan {r['plan']}, workspace {r['workspace']}, fingerprint {r['fingerprint']}, refreshed {r['refreshed_at']}"
+    return line+(f"\nOpenAI refused it ({r['needs_login']}): run `tether codex-login` again" if r.get("needs_login") else "")
+
+@cli.command("codex-login")
+@click.option("--status",is_flag=True,help="Show whether a ChatGPT login is registered (plan, workspace, fingerprint).")
+@click.option("--remove",is_flag=True,help="Delete your registered login from the server (it is also revoked at OpenAI).")
+@click.option("--device-auth",is_flag=True,help="Sign in with a one-time code instead of a browser on this machine.")
+def codex_login(status,remove,device_auth):
+    """Register your own ChatGPT login for `tether codex`.
+
+    Runs Codex's own ChatGPT sign-in (Codex must be installed here) into a new, temporary Codex home, sends
+    that login to the server and deletes the temporary copy. The server refreshes it at once, so the copy
+    this machine saw stops working; your usual Codex login on this machine is not touched. In the sandbox
+    Codex never sees the login: the company gateway adds it to each model request."""
+    if status and remove: raise click.ClickException("give at most one of --status and --remove")
+    r=api("GET","/v1/codex/seat")
+    if r["codex_auth"]!="seat":
+        click.echo("this server uses the company API key for Codex: no login needed"); return
+    if status: click.echo(codex_status(r)); return
+    if remove:
+        r=api("DELETE","/v1/codex/seat")
+        click.echo("login deleted"+(" and revoked at OpenAI" if r.get("revoked_at_openai") else "")); return
+    exe=shutil.which("codex")
+    if not exe: raise click.ClickException("Codex is not installed on this machine: install it (e.g. `brew install codex`), then run this again")
+    with tempfile.TemporaryDirectory(prefix="tether-codex-") as home:
+        os.chmod(home,0o700)
+        # A file, not the keychain, so the login can be read once and then removed with the directory.
+        (Path(home)/"config.toml").write_text('cli_auth_credentials_store = "file"\n')
+        click.echo("Sign in with the ChatGPT account you use for work.")
+        done=subprocess.run([exe,"login",*(["--device-auth"] if device_auth else [])],env={**os.environ,"CODEX_HOME":home})
+        if done.returncode: raise click.ClickException("Codex sign-in did not finish")
+        try:
+            tokens=json.loads((Path(home)/"auth.json").read_text())["tokens"]
+            login={"access_token":tokens["access_token"],"refresh_token":tokens["refresh_token"],"id_token":tokens.get("id_token") or ""}
+        except (OSError,ValueError,KeyError,TypeError):
+            raise click.ClickException("Codex wrote no ChatGPT login: sign in with ChatGPT, not with an API key")
+        r=api("PUT","/v1/codex/seat",json=login,timeout=90)
+    click.echo(codex_status({**r,"registered":True}))
+    click.echo("`tether codex` now uses your own ChatGPT login.")
 
 main=cli
 if __name__=="__main__": cli()

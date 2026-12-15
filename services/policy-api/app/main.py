@@ -6,9 +6,11 @@ import os
 import posixpath
 import re
 import time
+import urllib.error
+import urllib.request
 import uuid
 from contextlib import asynccontextmanager, suppress
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
@@ -21,7 +23,7 @@ from . import audit_chain, content_keys, metrics, ocsf, usage, webauth
 from .auth import Principal, SESSION_TOKEN_PREFIX, bearer, client_identity, env, hash_token, is_admin, issue_user_token, new_session_token, service_principal, verified_device, verify_user_token
 import jwt
 from .db import Session, migrate
-from .models import AgentJob, AgentJobRun, AgentSession, AuditEvent, ClaudeSeatToken, ContentHold, GuardrailBypass, LlmContent, LlmUsageDaily, Policy, PolicyBundle, SessionToken, now
+from .models import AgentJob, AgentJobRun, AgentSession, AuditEvent, ClaudeSeatToken, CodexSeat, ContentHold, GuardrailBypass, LlmContent, LlmUsageDaily, Policy, PolicyBundle, SessionToken, now
 
 WORKSPACE="/workspace"
 Id=Field(min_length=1,max_length=128)
@@ -232,6 +234,7 @@ def create_session(req:SessionReq,orch:Principal=Depends(require("service",servi
         pol=select_policy(db,req.repo,req.environment,p.groups)
         if not pol: raise HTTPException(403,f"no policy allows {req.agent} on {bundles.normalize_repo(req.repo)} in {req.environment}")
         seat=seat_token_for(db,p.user_id) if claude_auth()=="seat" and req.agent=="claude" else None
+        codex=codex_seat_for(db,p.user_id) if codex_auth()=="seat" and req.agent=="codex" else None
         try: compiled=compile_policy(pol.document,WORKSPACE,platform())
         except PolicyError as e: raise HTTPException(422,f"policy {pol.id} v{pol.version} is not valid here: {e}")
         g=grants(pol.document)
@@ -246,13 +249,14 @@ def create_session(req:SessionReq,orch:Principal=Depends(require("service",servi
         db.add(AgentSession(id=sid,user_id=p.user_id,device_id=device,agent=req.agent,repo=req.repo,environment=req.environment,policy_id=pol.id,policy_version=pol.version,policy_hash=phash,sandbox_name=sandbox,**job_fields))
         db.add(SessionToken(session_id=sid,token_hash=token_hash,device_verified=p.device_verified,expires_at=expires))
         seat_fields={"claude_auth":"seat","seat_token_fingerprint":seat[1]} if seat else {}
+        if codex: seat_fields={"codex_auth":"seat","codex_seat_fingerprint":codex.fingerprint,"codex_workspace":codex.account_id,"codex_plan":codex.plan}
         record(db,"session.create",p,source="policy-api",session_id=sid,data={"agent":req.agent,"repo":req.repo,"environment":req.environment,"groups":list(p.groups),"policy_id":pol.id,"policy_version":pol.version,"policy_hash":phash,"sandbox_name":sandbox,**job_fields,**seat_fields})
         db.commit()
         out={"session_id":sid,"session_token":token,"expires_at":expires.isoformat(),"user_id":p.user_id,"sandbox_name":sandbox,"policy_id":pol.id,"policy_version":pol.version,"policy":pol.document,"openshell_policy":compiled,"policy_hash":phash,"static_policy_hash":shash,"providers":sandbox_providers(sandbox,pol.document)}
         if job: out["job"]={**job_view(job),**job_fields}
         # Only the orchestrator reads this response; it passes the seat token to OpenShell as a provider credential.
         if seat: out["claude_seat_token"]=seat[0]
-        out["claude_auth"]=claude_auth()
+        out["claude_auth"]=claude_auth(); out["codex_auth"]=codex_auth()
         return out
 @app.get("/v1/agent/sessions/{session_id}")
 def get_session(session_id:str,p:Principal=Depends(require("user","service",service="sandbox-orchestrator"))):
@@ -675,13 +679,16 @@ REKEY_ACTOR=Principal(kind="service",user_id="content-rekey")
 def content_key_usage(db):
     usage=dict(db.execute(select(LlmContent.key_id,func.count()).group_by(LlmContent.key_id)).all())
     # Seat tokens use the same keyring: a key they still use is not removable either.
-    for key_id,n in db.execute(select(ClaudeSeatToken.key_id,func.count()).group_by(ClaudeSeatToken.key_id)).all():
-        usage[key_id]=usage.get(key_id,0)+n
+    for model in (ClaudeSeatToken,CodexSeat):
+        for key_id,n in db.execute(select(model.key_id,func.count()).group_by(model.key_id)).all():
+            usage[key_id]=usage.get(key_id,0)+n
     return usage
 
 def rekey_seat_tokens(db,ring,stats,dry_run):
-    """Seat tokens on an old key, moved to the active one (few rows: one pass)."""
-    for r in db.scalars(select(ClaudeSeatToken).where(ClaudeSeatToken.key_id!=ring.active)).all():
+    """Claude seat tokens and Codex seats on an old key, moved to the active one (few rows: one pass)."""
+    rows=[*db.scalars(select(ClaudeSeatToken).where(ClaudeSeatToken.key_id!=ring.active)),
+          *db.scalars(select(CodexSeat).where(CodexSeat.key_id!=ring.active).with_for_update())]
+    for r in rows:
         stats["candidates"]+=1
         try: raw=ring.decrypt(r.key_id,r.ciphertext)
         except content_keys.MissingKey:
@@ -1240,3 +1247,196 @@ def list_seat_tokens(p:Principal=Depends(require("admin"))):
 @app.delete("/v1/admin/claude/seat-tokens/{user_id}")
 def delete_seat_token(user_id:str,reason:str=Query(min_length=1,max_length=500),p:Principal=Depends(require("admin"))):
     return drop_seat_token(user_id,p,reason)
+
+# --- Codex seats (CODEX_AUTH=seat) --------------------------------------------------------
+
+# Codex signed in with ChatGPT: each person's own login, registered with `tether codex-login`. The sandbox is
+# unchanged (Codex sends its session token to the LLM gateway, as with the company key); the gateway asks this
+# service for the person's access token (/v1/codex/seat/access) and sends the request to ChatGPT's Codex
+# backend with it. Only this service refreshes the login: OpenAI rotates the refresh token on every refresh,
+# so a second refresher would lock the person out. The refresh request is the one Codex itself sends
+# (codex-rs/login: auth/manager.rs and oauth/client.rs).
+CODEX_CLIENT_ID="app_EMoamEEZ73f0CkXaXp7hrann"   # Codex's public OAuth client; the token's client_id claim wins
+CODEX_AUTH_CLAIM="https://api.openai.com/auth"
+CODEX_REFRESH_MARGIN=timedelta(minutes=30)
+CODEX_PERMANENT=("refresh_token_expired","refresh_token_reused","refresh_token_invalidated")
+
+def codex_auth():
+    """How OpenAI requests authenticate on this install: key (the company API key, default) or seat."""
+    return "seat" if env("CODEX_AUTH","key")=="seat" else "key"
+
+class CodexRefused(Exception):
+    """OpenAI refused the login for good (expired, reused or revoked refresh token): log in again."""
+
+def oauth_error_code(raw:bytes):
+    try: d=json.loads(raw or b"{}")
+    except ValueError: return None
+    if not isinstance(d,dict): return None
+    e=d.get("error")
+    if isinstance(e,dict): return e.get("code") or e.get("type")
+    return e if isinstance(e,str) else d.get("code")
+
+def codex_token_post(url:str,body:dict)->dict:
+    """POST JSON to OpenAI's OAuth endpoints; returns the JSON answer. Replaced in tests."""
+    req=urllib.request.Request(url,data=json.dumps(body).encode(),method="POST",
+                               headers={"content-type":"application/json","accept":"application/json"})
+    with urllib.request.urlopen(req,timeout=45) as r: return json.loads(r.read() or b"{}")
+
+def codex_refresh(tokens:dict)->dict:
+    """New tokens for a login. CodexRefused when OpenAI refuses it for good, 502 when it cannot be asked now."""
+    client_id=tokens.get("client_id") or CODEX_CLIENT_ID
+    try: out=codex_token_post(env("CODEX_TOKEN_URL","https://auth.openai.com/oauth/token"),
+                              {"grant_type":"refresh_token","client_id":client_id,"refresh_token":tokens["refresh_token"]})
+    except urllib.error.HTTPError as e:
+        # The body may echo credentials: only its error code is kept.
+        code=oauth_error_code(e.read()); code=code if isinstance(code,str) else None
+        if e.code==401 or code in CODEX_PERMANENT or (e.code==400 and code=="invalid_grant"):
+            raise CodexRefused(code or f"HTTP {e.code}")
+        raise HTTPException(502,f"OpenAI could not refresh the Codex login now (HTTP {e.code})")
+    except (urllib.error.URLError,TimeoutError,ValueError,OSError) as e:
+        raise HTTPException(502,f"OpenAI could not be reached to refresh the Codex login ({type(e).__name__})")
+    if not isinstance(out,dict) or not isinstance(out.get("access_token"),str): raise CodexRefused("OpenAI returned no access token")
+    return {"access_token":out["access_token"],"refresh_token":out.get("refresh_token") or tokens["refresh_token"],
+            "id_token":out.get("id_token") or tokens.get("id_token",""),"client_id":client_id}
+
+def codex_claims(token:str):
+    # Only ever read from tokens this service has just received from OpenAI over TLS: not verified again.
+    try: return jwt.decode(token,options={"verify_signature":False})
+    except jwt.PyJWTError: return None
+
+def codex_identity(tokens:dict)->dict:
+    c=codex_claims(tokens["access_token"]) or {}
+    a=c.get(CODEX_AUTH_CLAIM) if isinstance(c.get(CODEX_AUTH_CLAIM),dict) else {}
+    account=a.get("chatgpt_account_id"); who=a.get("chatgpt_account_user_id") or a.get("chatgpt_user_id") or c.get("sub")
+    if not (isinstance(account,str) and account and who and isinstance(c.get("exp"),(int,float))):
+        raise CodexRefused("not a ChatGPT login (no ChatGPT workspace in the token)")
+    return {"account_id":account[:64],"plan":str(a.get("chatgpt_plan_type") or "unknown")[:32],
+            "fingerprint":hashlib.sha256(str(who).encode()).hexdigest()[:12],
+            "access_expires_at":datetime.fromtimestamp(c["exp"],timezone.utc)}
+
+def codex_not_allowed(account_id:str,plan:str):
+    """Why this ChatGPT workspace or plan may not be used here (CODEX_SEAT_WORKSPACES, CODEX_SEAT_PLANS), or None."""
+    workspaces={w.strip() for w in env("CODEX_SEAT_WORKSPACES").split(",") if w.strip()}
+    plans={x.strip().lower() for x in env("CODEX_SEAT_PLANS").split(",") if x.strip()}
+    if workspaces and account_id not in workspaces: return "this ChatGPT workspace is not allowed on this install (CODEX_SEAT_WORKSPACES)"
+    if plans and plan.lower() not in plans: return f"ChatGPT plan {plan!r} is not allowed on this install (CODEX_SEAT_PLANS)"
+    return None
+
+def codex_seat_view(row):
+    return {"user_id":row.user_id,"fingerprint":row.fingerprint,"workspace":row.account_id,"plan":row.plan,
+            "access_expires_at":utc(row.access_expires_at).isoformat(),"refreshed_at":utc(row.refreshed_at).isoformat(),
+            "needs_login":row.broken,"updated_at":utc(row.updated_at).isoformat()}
+
+def codex_seat_for(db,user_id):
+    """A person's usable Codex seat; 409 when there is none or it needs a new login (codex sessions need one)."""
+    row=db.get(CodexSeat,user_id)
+    if not row: raise HTTPException(409,"this install uses each person's own ChatGPT login for Codex: run `tether codex-login`")
+    if row.broken: raise HTTPException(409,f"your Codex login was refused by OpenAI ({row.broken}): run `tether codex-login` again")
+    why=codex_not_allowed(row.account_id,row.plan)
+    if why: raise HTTPException(403,why)
+    return row
+
+def store_codex(row,ring,tokens,ident):
+    row.key_id,row.ciphertext=ring.encrypt(json.dumps(tokens).encode())
+    row.fingerprint,row.account_id,row.plan,row.access_expires_at=ident["fingerprint"],ident["account_id"],ident["plan"],ident["access_expires_at"]
+    row.refreshed_at=now(); row.broken=None
+
+class CodexSeatReq(BaseModel):
+    access_token:str=Field(min_length=20,max_length=20000); refresh_token:str=Field(min_length=4,max_length=4096)
+    id_token:str=Field(default="",max_length=20000)
+
+@app.put("/v1/codex/seat")
+def put_codex_seat(req:CodexSeatReq,p:Principal=Depends(require("user"))):
+    """Register (or replace) the caller's own ChatGPT login for Codex. Never returned to anyone but the LLM gateway."""
+    if codex_auth()!="seat": raise HTTPException(409,"this install uses the company API key for OpenAI (CODEX_AUTH=key)")
+    first=codex_claims(req.access_token) or {}
+    if not isinstance(first.get(CODEX_AUTH_CLAIM),dict): raise HTTPException(422,"not a ChatGPT login: register it with `tether codex-login`")
+    ring=content_keyring()
+    # Refreshing at once proves the login with OpenAI, gives claims straight from OpenAI, and retires the
+    # refresh token the person's machine has seen: from here on only this service holds a usable one.
+    try:
+        tokens=codex_refresh({"refresh_token":req.refresh_token,"id_token":req.id_token,"client_id":first.get("client_id")})
+        ident=codex_identity(tokens)
+    except CodexRefused as e: raise HTTPException(422,f"OpenAI refused this login ({e}): run `tether codex-login` again")
+    why=codex_not_allowed(ident["account_id"],ident["plan"])
+    if why: raise HTTPException(403,why)
+    with Session() as db:
+        row=db.get(CodexSeat,p.user_id)
+        replaced=row.fingerprint if row else None
+        if not row: db.add(row:=CodexSeat(user_id=p.user_id))
+        store_codex(row,ring,tokens,ident); row.updated_at=now()
+        record(db,"codex.seat.set",p,source="policy-api",data={"fingerprint":ident["fingerprint"],"workspace":ident["account_id"],"plan":ident["plan"],"replaced":replaced})
+        db.commit()
+        return codex_seat_view(row)
+
+@app.get("/v1/codex/seat")
+def get_codex_seat(p:Principal=Depends(require("user"))):
+    with Session() as db:
+        row=db.get(CodexSeat,p.user_id)
+        return {"codex_auth":codex_auth(),"registered":bool(row),**(codex_seat_view(row) if row else {})}
+
+class CodexAccessReq(BaseModel):
+    user_id:str=Id
+
+@app.post("/v1/codex/seat/access")
+def codex_seat_access(req:CodexAccessReq,p:Principal=Depends(require("service",service="llm-gateway"))):
+    """The person's current ChatGPT access token, for the LLM gateway alone; refreshed here when it is about to expire."""
+    if codex_auth()!="seat": raise HTTPException(409,"CODEX_AUTH is not seat on this install")
+    ring=content_keyring()
+    with Session() as db:
+        # The row lock makes concurrent refreshes wait for the first: a refresh token works once.
+        row=db.scalar(select(CodexSeat).where(CodexSeat.user_id==req.user_id).with_for_update())
+        if row is None or row.broken: codex_seat_for(db,req.user_id)
+        tokens=json.loads(decrypt_body(ring,row))
+        if utc(row.access_expires_at)<=now()+CODEX_REFRESH_MARGIN:
+            old=row.fingerprint
+            try:
+                tokens=codex_refresh(tokens); ident=codex_identity(tokens)
+            except CodexRefused as e:
+                row.broken=str(e)[:200]
+                record(db,"codex.seat.refresh",p,source="policy-api",success=False,message="OpenAI refused the Codex login",
+                       data={"user_id":req.user_id,"fingerprint":old,"reason":row.broken})
+                db.commit()
+                raise HTTPException(409,f"your Codex login was refused by OpenAI ({row.broken}): run `tether codex-login` again")
+            store_codex(row,ring,tokens,ident)
+            record(db,"codex.seat.refresh",p,source="policy-api",data={"user_id":req.user_id,"fingerprint":ident["fingerprint"],"workspace":ident["account_id"],"plan":ident["plan"]})
+            db.commit()
+        why=codex_not_allowed(row.account_id,row.plan)
+        if why: raise HTTPException(403,why)
+        return {"access_token":tokens["access_token"],"account_id":row.account_id,"fingerprint":row.fingerprint,"plan":row.plan,
+                "expires_at":utc(row.access_expires_at).isoformat()}
+
+def revoke_codex(tokens:dict)->bool:
+    """Ask OpenAI to revoke the refresh token (best effort, as `codex logout` does)."""
+    try:
+        codex_token_post(env("CODEX_REVOKE_URL","https://auth.openai.com/oauth/revoke"),
+                         {"token":tokens["refresh_token"],"token_type_hint":"refresh_token","client_id":tokens.get("client_id") or CODEX_CLIENT_ID})
+        return True
+    except Exception:
+        return False
+
+def drop_codex_seat(user_id,p,reason=None):
+    with Session() as db:
+        row=db.scalar(select(CodexSeat).where(CodexSeat.user_id==user_id).with_for_update())
+        if not row: raise HTTPException(404,"no Codex seat registered")
+        ring=content_keyring(optional=True)
+        try: revoked=revoke_codex(json.loads(decrypt_body(ring,row))) if ring else False
+        except HTTPException: revoked=False
+        db.delete(row)
+        record(db,"codex.seat.delete",p,source="policy-api",data={"user_id":user_id,"fingerprint":row.fingerprint,"revoked_at_openai":revoked,**({"reason":reason} if reason else {})})
+        db.commit()
+    # The gateway caches an access token for a few seconds; after that the person's Codex requests are refused.
+    return {"deleted":True,"user_id":user_id,"revoked_at_openai":revoked}
+
+@app.delete("/v1/codex/seat")
+def delete_my_codex_seat(p:Principal=Depends(require("user"))):
+    return drop_codex_seat(p.user_id,p)
+
+@app.get("/v1/admin/codex/seats")
+def list_codex_seats(p:Principal=Depends(require("admin"))):
+    with Session() as db:
+        return {"codex_auth":codex_auth(),"seats":[codex_seat_view(r) for r in db.scalars(select(CodexSeat).order_by(CodexSeat.user_id))]}
+
+@app.delete("/v1/admin/codex/seats/{user_id}")
+def delete_codex_seat(user_id:str,reason:str=Query(min_length=1,max_length=500),p:Principal=Depends(require("admin"))):
+    return drop_codex_seat(user_id,p,reason)

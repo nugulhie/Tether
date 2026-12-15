@@ -92,6 +92,8 @@ sudo nano /etc/tether/tether.conf
 | `LOCAL_INFERENCE_PORT` | 자체 모델 엔진의 포트(예: Ollama `11434`). 없으면 비웁니다 |
 | `ANTHROPIC_API_KEY_FILE`, `OPENAI_API_KEY_FILE` | 회사 API 키가 든 파일 경로(6절). 없으면 비웁니다 |
 | `CLAUDE_AUTH` | Claude Code의 인증 방식. `key`(기본): 회사 API 키. `seat`: 직원마다 자기 Claude Team/Enterprise 좌석(6절) |
+| `CODEX_AUTH` | Codex의 인증 방식. `key`(기본): 회사 API 키. `seat`: 직원마다 자기 ChatGPT 로그인(6절) |
+| `CODEX_SEAT_WORKSPACES`, `CODEX_SEAT_PLANS` | `CODEX_AUTH=seat`일 때 허용할 ChatGPT 워크스페이스 id와 요금제(쉼표로 구분, 예: `business,enterprise`). 비우면 모두 허용 |
 | `CONTENT_RETENTION_DAYS` | 프롬프트와 응답을 보관할 기간(기본 90일) |
 | `POLICY_SIGNING_KEY_EXPORT` | USB에 만들 새 파일 경로(예: `/mnt/usb/policy-signing.key`). 이미 있는 파일이면 거부합니다 |
 | `FIREWALL` | `on`(권장) |
@@ -189,6 +191,18 @@ sudo sh -c 'umask 077; cat > /etc/tether/secrets/anthropic.key'   # 키를 붙�
 - **회사 계정만 쓰게 하는 것은 Anthropic 쪽에서 합니다.** Tether는 등록된 토큰이 회사 조직의 좌석인지 확인할 수 없습니다. 회사 Claude 조직의 관리 기능(도메인 캡처, SSO)으로 회사 이메일 계정이 회사 조직에만 속하게 하세요.
 - 퇴사나 분실: Claude 조직에서 그 사람의 좌석을 회수하면 토큰이 막힙니다. Tether에서는 `DELETE /v1/admin/claude/seat-tokens/<사람>?reason=...`로 등록을 지우고, 진행 중인 세션은 긴급 차단으로 끊습니다.
 - 계약 전에 Anthropic에 Team/Enterprise 좌석을 이 방식(사내 게이트웨이를 거친 Claude Code)으로 써도 되는지 확인하세요. 개인 플랜(Free, Pro, Max)의 토큰은 다른 제품에서 쓰는 것이 금지돼 있습니다.
+
+### 직원마다 자기 ChatGPT 로그인으로 Codex 쓰기(`CODEX_AUTH=seat`)
+회사가 ChatGPT Business나 Enterprise를 쓴다면, 회사 API 키 대신 각자의 ChatGPT 로그인으로 Codex를 쓰게 할 수 있습니다. 사용량은 그 사람의 ChatGPT 요금제로 계산됩니다. Claude와 자체 모델은 영향을 받지 않습니다.
+- `tether.conf`에 `CODEX_AUTH=seat`를 넣고 `tether-install`을 다시 실행합니다. 이때 `OPENAI_API_KEY_FILE`은 비워도 됩니다.
+- 회사 계정만 쓰게 하려면 `CODEX_SEAT_WORKSPACES`에 회사 ChatGPT 워크스페이스 id를, `CODEX_SEAT_PLANS`에 허용할 요금제(예: `business,enterprise`)를 넣습니다. 등록할 때와 요청마다 확인하므로, 개인 Plus 계정이나 다른 회사 워크스페이스는 거부됩니다. 워크스페이스 id는 직원이 등록한 뒤 `tether codex-login --status`나 `GET /v1/admin/codex/seats`에서 보입니다.
+- 직원은 처음 한 번 `tether codex-login`을 실행해 ChatGPT로 로그인합니다(사용 매뉴얼). 직원 PC에서 쓰는 Codex 로그인과는 별개인 새 로그인이고, 등록 전에는 `tether codex`가 거부됩니다.
+- **로그인은 샌드박스에 들어가지 않습니다.** Policy API가 내용 보관과 같은 키로 암호화해 두고, 만료 전에 직접 갱신합니다. 게이트웨이는 요청마다 그 사람의 액세스 토큰을 받아 ChatGPT의 Codex 서버(`chatgpt.com/backend-api/codex`)로 보냅니다. 승인, 가드레일, 내용 보관, 사용량 한도, 긴급 차단은 회사 키 방식과 같습니다.
+- 요청마다 어느 로그인이 쓰였는지 `llm.request`에 지문(`seat_fingerprint`)과 워크스페이스(`seat_workspace`)가 남습니다.
+- 갱신을 OpenAI가 거절하면(로그아웃, 비밀번호 변경, 워크스페이스에서 제외 등) 그 사람의 Codex 요청은 거부되고 `codex.seat.refresh` 실패가 감사에 남습니다. 직원이 `tether codex-login`을 다시 하면 됩니다.
+- 퇴사나 분실: `DELETE /v1/admin/codex/seats/<사람>?reason=...`로 지우면 OpenAI에서도 그 로그인을 폐기합니다. ChatGPT 워크스페이스에서 그 사람을 빼도 다음 갱신부터 막힙니다. 진행 중인 세션은 긴급 차단으로 끊습니다.
+- 서버는 `auth.openai.com`(갱신)과 `chatgpt.com`(Codex 요청)에 닿아야 합니다.
+- 이 방식은 Codex가 ChatGPT 로그인으로 쓰는 공개되지 않은 경로를 씁니다. OpenAI가 경로를 바꾸면 Tether를 갱신해야 할 수 있습니다. 도입 전에 OpenAI에 이 방식(사내 게이트웨이가 로그인을 보관·갱신)으로 써도 되는지 확인하세요.
 
 ## 7. 정책 바꾸기
 설치할 때 기본 정책 하나가 서명되어 들어갑니다. 허용 저장소는 `GITHUB_ORG`의 저장소이고, 인터넷은 github.com, pypi.org, npm만 열립니다. 바꾸려면 다음과 같이 합니다.

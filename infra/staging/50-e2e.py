@@ -291,6 +291,33 @@ def job_checks():
         api("POST", f"/v1/admin/agent/jobs/{j['id']}/disable", admin, {"reason": "staging e2e finished"})
 
 
+def made_up_chatgpt_login() -> dict:
+    """Shaped like a ChatGPT login (a JWT with a workspace claim), so only OpenAI itself can refuse it."""
+    part = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
+    claims = {"exp": int(time.time()) + 3600, "https://api.openai.com/auth": {"chatgpt_account_id": "tether-e2e", "chatgpt_plan_type": "business"}}
+    return {"access_token": f"{part({'alg': 'none'})}.{part(claims)}.c2ln", "refresh_token": "tetherE2E-" + secrets.token_hex(20)}
+
+
+async def codex_seat_registration(person) -> dict | None:
+    """CODEX_AUTH=seat: a codex session needs the person's ChatGPT login. A made-up login is refused by OpenAI
+    itself; a real one (TETHER_E2E_CODEX_LOGIN: a Codex auth.json from a login made for this test) is
+    registered, and then the model call is checked end to end. Returns the registration, or None."""
+    status, _ = api("POST", "/v1/agent/sessions", ENV["ORCHESTRATOR_TOKEN"],
+                    {"user_token": person, "device_id": "staging", "agent": "codex", "repo": "https://github.com/your-org/demo",
+                     "environment": "development"})
+    check("codex seat: codex session refused before the person registers a login (409)", status == 409, status)
+    status, reg = api("PUT", "/v1/codex/seat", person, made_up_chatgpt_login())
+    check("codex seat: OpenAI itself refuses a made-up login, nothing is stored (422)", status == 422 and "OpenAI refused" in json.dumps(reg), (status, reg))
+    login = os.environ.get("TETHER_E2E_CODEX_LOGIN")
+    if not login:
+        print("     (codex seat: no real ChatGPT login given (TETHER_E2E_CODEX_LOGIN), so the model call is not checked)")
+        return None
+    tokens = json.loads(Path(login).read_text())["tokens"]
+    status, reg = api("PUT", "/v1/codex/seat", person, {k: tokens.get(k) or "" for k in ("access_token", "refresh_token", "id_token")})
+    check("codex seat: the person's ChatGPT login is registered (OpenAI accepted the refresh)", status == 200, reg)
+    return reg if status == 200 else None
+
+
 async def coding_agent_checks():
     """Claude Code and Codex as the orchestrator runs them (same argv and environment), non-interactively."""
     admin = person_token("e2e-admin", ["tether-admins"])
@@ -299,10 +326,22 @@ async def coding_agent_checks():
                                     ("codex", ["exec", "--skip-git-repo-check", "Reply with exactly: TETHER-OK"], "OPENAI_API_KEY")]:
         person = person_token(f"e2e-{secrets.token_hex(3)}")
         seat = seat_install and agent == "claude"
+        codex_reg = None
+        if ENV.get("CODEX_AUTH") == "seat" and agent == "codex":
+            codex_reg = await codex_seat_registration(person)
+            if not codex_reg:
+                continue
+        real_seat = False
         if seat:
-            # CLAUDE_AUTH=seat: the person registers a seat token first. This one is made up, so Anthropic refuses it
+            # CLAUDE_AUTH=seat: the person registers a seat token first. Made up by default, so Anthropic refuses it
             # (401); what is checked is that the real value, not the placeholder, left the gateway for this person.
-            fake_seat = "sk-ant-oat01-tetherE2E" + secrets.token_hex(20)
+            # TETHER_E2E_CLAUDE_TOKEN (a file holding a `claude setup-token` made for this test) runs the model for real.
+            token_file = os.environ.get("TETHER_E2E_CLAUDE_TOKEN")
+            real_seat = bool(token_file)
+            fake_seat = (Path(token_file).read_text().strip() if real_seat
+                         else "sk-ant-oat01-tetherE2E" + secrets.token_hex(20))
+            if not real_seat:
+                print("     (claude seat: no real seat token given (TETHER_E2E_CLAUDE_TOKEN), so the model call is not checked)")
             status, _ = api("POST", "/v1/agent/sessions", ENV["ORCHESTRATOR_TOKEN"],
                             {"user_token": person, "device_id": "staging", "agent": "claude", "repo": "https://github.com/your-org/demo",
                              "environment": "development"})
@@ -332,8 +371,23 @@ async def coding_agent_checks():
             if seat:
                 _, seen, _ = await gw.exec(name, ["sh", "-c", 'echo "$CLAUDE_CODE_OAUTH_TOKEN"'], "/workspace")
                 check("seat: the sandbox sees only a placeholder, not the seat token", fake_seat not in seen and seen.strip() != "", seen[:80])
+            if codex_reg:
+                _, seen, _ = await gw.exec(name, ["sh", "-c", "env; ls -a /tmp/.codex 2>/dev/null"], "/workspace", env=agent_env)
+                check("codex seat: no ChatGPT login anywhere in the sandbox's environment", "eyJ" not in seen and "auth.json" not in seen, seen[-200:])
             rc, out, err = await gw.exec(name, [*argv, *prompt_args], "/workspace", env=agent_env)
             tail = (out + err).strip()[-400:]
+            if codex_reg:
+                check("codex seat: the model answers through the gateway with the person's ChatGPT login", rc == 0 and "TETHER-OK" in out, f"rc={rc} {tail}")
+                status, ev = api("GET", "/v1/audit/events?limit=5000", admin)
+                mine = [e for e in (ev or {}).get("events", []) if e.get("metadata", {}).get("event_code") == "llm.request"
+                        and s["session_id"] in json.dumps(e)]
+                fps = {(e.get("unmapped") or {}).get("seat_fingerprint") for e in mine}
+                check("codex seat: llm.request names this person's login (fingerprint matches)", codex_reg["fingerprint"] in fps, f"events={len(mine)} {fps}")
+                status, c = api("GET", f"/v1/audit/content?session_id={s['session_id']}", admin)
+                check("codex seat: prompt and response recorded as before", status == 200 and {x["direction"] for x in c["contents"]} >= {"request", "response"})
+                status, gone = api("DELETE", "/v1/codex/seat", person)
+                check("codex seat: deleting the login revokes it at OpenAI", status == 200 and gone.get("revoked_at_openai") is True, gone)
+                continue
             if seat:
                 status, ev = api("GET", "/v1/audit/events?limit=5000", admin)
                 mine = [e for e in (ev or {}).get("events", []) if e.get("metadata", {}).get("event_code") == "llm.request"
@@ -341,8 +395,15 @@ async def coding_agent_checks():
                 fps = {(e.get("unmapped") or {}).get("seat_fingerprint") for e in mine}
                 check("seat: the gateway sent this person's seat to Anthropic (fingerprint matches)", reg["fingerprint"] in fps,
                       f"events={len(mine)} fingerprints={fps} rc={rc} {tail}")
-                check("seat: Anthropic answered the made-up seat itself (401 from upstream)",
-                      any((e.get("unmapped") or {}).get("status") == 401 for e in mine), f"rc={rc} {tail}")
+                if real_seat:
+                    check("seat: the model answers through the gateway with the person's own seat", rc == 0 and "TETHER-OK" in out,
+                          f"rc={rc} {tail[-200:]}")
+                    status, c = api("GET", f"/v1/audit/content?session_id={s['session_id']}", admin)
+                    check("seat: prompt and response recorded as before",
+                          status == 200 and {x["direction"] for x in c["contents"]} >= {"request", "response"})
+                else:
+                    check("seat: Anthropic answered the made-up seat itself (401 from upstream)",
+                          any((e.get("unmapped") or {}).get("status") == 401 for e in mine), f"rc={rc} {tail}")
                 api("DELETE", "/v1/claude/seat-token", person)
                 continue
             status, c = api("GET", f"/v1/audit/content?session_id={s['session_id']}", admin)

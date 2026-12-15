@@ -48,6 +48,14 @@ OPENAI_API_KEY_FILE=
 # account); seat = each person's own Claude Team/Enterprise seat, registered with `tether claude-token` (then
 # ANTHROPIC_API_KEY_FILE may stay empty). Codex and the local model are not affected.
 CLAUDE_AUTH=key
+# How Codex authenticates to OpenAI: key = the company API key above; seat = each person's own ChatGPT login,
+# registered with `tether codex-login` (then OPENAI_API_KEY_FILE may stay empty). Tether keeps and refreshes
+# the login; it never enters a sandbox. With seat, optionally only allow these ChatGPT workspaces (comma-
+# separated workspace ids, shown by `tether codex-login --status`) and plans (e.g. business,enterprise,edu);
+# empty = any. Claude and the local model are not affected.
+CODEX_AUTH=key
+CODEX_SEAT_WORKSPACES=
+CODEX_SEAT_PLANS=
 
 CONTENT_RETENTION_DAYS=90
 

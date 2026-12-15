@@ -10,6 +10,12 @@
 # (infra/testvm/test-idp.py) runs in the VM as a container on 10.0.2.15:9000, like an IdP outside the server.
 # TETHER_TEST_CLAUDE_AUTH=seat: Claude through each person's own seat (CLAUDE_AUTH=seat); the e2e registers a
 # made-up seat token and checks that its real value, not the sandbox's placeholder, reached Anthropic.
+# TETHER_TEST_CLAUDE_TOKEN=<file holding a `claude setup-token` made for this test> also runs Claude Code end to end
+# with it (copied to the VM for the run and deleted after; revoke it in the Claude account afterwards).
+# TETHER_TEST_CODEX_AUTH=seat: Codex through each person's own ChatGPT login (CODEX_AUTH=seat); the e2e checks
+# that OpenAI refuses a made-up login. TETHER_TEST_CODEX_LOGIN=<Codex auth.json of a login made for this test>
+# also runs Codex end to end with it (the login is copied to the VM for the run, deleted after, and revoked
+# at OpenAI by the e2e when it deletes the seat).
 # Exit status: 0 only if the install, the self-check and every e2e check pass.
 set -euo pipefail
 src=${1:?directory with the signed bundle}; v=${2:?version}; fp=${3:?release key fingerprint (RELEASE_KEY_SHA256)}
@@ -77,6 +83,7 @@ else
 fi
 # Only when asked: installers before CLAUDE_AUTH existed refuse unknown settings (upgrade-test.sh installs those).
 [ -z "${TETHER_TEST_CLAUDE_AUTH:-}" ] || conf="$conf CLAUDE_AUTH=$TETHER_TEST_CLAUDE_AUTH"
+[ -z "${TETHER_TEST_CODEX_AUTH:-}" ] || conf="$conf CODEX_AUTH=$TETHER_TEST_CODEX_AUTH"
 
 step "copy and check the bundle before unpacking"
 copy "$src/tether-$v.tar" "$src/tether-$v.tar.sha256" "$src/tether-$v.tar.sha256.sig" "$src/tether-$v/release-key.pub"
@@ -107,10 +114,24 @@ fi
 step "end-to-end checks"
 tar -czf - --exclude __pycache__ infra/staging/50-e2e.py services/sandbox-orchestrator/orchestrator > "$DIR/e2e.tgz"
 copy "$DIR/e2e.tgz"
+codex_login=
+if [ -n "${TETHER_TEST_CODEX_LOGIN:-}" ]; then
+  vm ssh 'umask 077; cat > codex-login.json' < "$TETHER_TEST_CODEX_LOGIN"
+  codex_login=/home/ubuntu/codex-login.json
+fi
+claude_token=
+if [ -n "${TETHER_TEST_CLAUDE_TOKEN:-}" ]; then
+  vm ssh 'umask 077; cat > claude-token.txt' < "$TETHER_TEST_CLAUDE_TOKEN"
+  claude_token=/home/ubuntu/claude-token.txt
+fi
+e2e_rc=0
 vm ssh 'rm -rf e2e && mkdir e2e && tar -xzf e2e.tgz -C e2e 2>/dev/null && cd e2e && sudo env HOME=/var/lib/tether \
   XDG_CONFIG_HOME=/var/lib/tether/.config XDG_STATE_HOME=/var/lib/tether/.local/state \
   TETHER_E2E_ENV=/etc/tether/compose.env E2E_NO_LOCAL_MODEL=1 E2E_OFFLINE='"${TETHER_TEST_OFFLINE:-0}"' \
-  E2E_OIDC_TEST_IDP='"$IDP"' python3 infra/staging/50-e2e.py'
+  TETHER_E2E_CODEX_LOGIN='"$codex_login"' TETHER_E2E_CLAUDE_TOKEN='"$claude_token"' E2E_OIDC_TEST_IDP='"$IDP"' python3 infra/staging/50-e2e.py' || e2e_rc=$?
+[ -z "$codex_login" ] || vm ssh 'rm -f codex-login.json'
+[ -z "$claude_token" ] || vm ssh 'rm -f claude-token.txt'
+[ "$e2e_rc" = 0 ] || exit "$e2e_rc"
 
 step "monitoring and SIEM anchors"
 vm ssh "sudo bash -s $v" < infra/testvm/monitoring-check.sh

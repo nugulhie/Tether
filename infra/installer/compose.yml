@@ -65,6 +65,9 @@ services:
       CONTENT_RETENTION_DAYS: ${CONTENT_RETENTION_DAYS:-90}
       USAGE_TIMEZONE: ${USAGE_TIMEZONE:-UTC}        # the day of llm.daily_limits
       CLAUDE_AUTH: ${CLAUDE_AUTH:-key}              # key: company API key; seat: each person's Claude seat
+      CODEX_AUTH: ${CODEX_AUTH:-key}                # key: company API key; seat: each person's ChatGPT login (refreshed here)
+      CODEX_SEAT_WORKSPACES: ${CODEX_SEAT_WORKSPACES:-}
+      CODEX_SEAT_PLANS: ${CODEX_SEAT_PLANS:-}
       GUARDRAIL_BYPASS_MAX_SECONDS: ${GUARDRAIL_BYPASS_MAX_SECONDS:-14400}
       POLICY_BUNDLE_PUBLIC_KEY_FILE: /etc/tether/policy-bundle.pub
       PLATFORM_LLM_GATEWAY_HOST: host.openshell.internal
@@ -103,6 +106,7 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       CLAUDE_AUTH: ${CLAUDE_AUTH:-key}
+      CODEX_AUTH: ${CODEX_AUTH:-key}
       LLM_GATEWAY_ALLOW_ANY_SOURCE: "1"
       # Self-hosted model on this host (LOCAL_INFERENCE_PORT in tether.conf), through inference-proxy (mTLS).
       LOCAL_UPSTREAM: ${LOCAL_UPSTREAM:-}

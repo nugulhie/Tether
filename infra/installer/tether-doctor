@@ -205,10 +205,16 @@ def main():
 
     # Providers
     seat = env.get("CLAUDE_AUTH") == "seat"
+    codex_seat = env.get("CODEX_AUTH") == "seat"
     for p, key in (("Anthropic", "ANTHROPIC_API_KEY"), ("OpenAI", "OPENAI_API_KEY")):
         if p == "Anthropic" and seat:
             # Each person's own Claude seat (tether claude-token); no company key is used for Claude.
             add("providers", "Anthropic: each person's Claude seat", "ok", "CLAUDE_AUTH=seat")
+            continue
+        if p == "OpenAI" and codex_seat:
+            # Each person's own ChatGPT login (tether codex-login); no company key is used for Codex.
+            rules = ", ".join(f"{k}={env[k]}" for k in ("CODEX_SEAT_WORKSPACES", "CODEX_SEAT_PLANS") if env.get(k))
+            add("providers", "OpenAI: each person's ChatGPT login", "ok", "CODEX_AUTH=seat" + (f" ({rules})" if rules else " (any workspace and plan)"))
             continue
         add("providers", f"{p} key configured", "ok" if env.get(key) else "warn",
             "" if env.get(key) else f"{p} models answer 503 'not configured on this gateway'")

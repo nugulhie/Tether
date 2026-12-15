@@ -37,7 +37,10 @@ class World:
         monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-company")
         monkeypatch.setenv("OPENAI_API_KEY", "sk-openai-company")
         monkeypatch.setenv("LLM_GATEWAY_TOKEN", "gw-secret")
-        g._sessions.clear(); g._rate.clear(); g._inflight.clear(); g.gpu_queue.__init__()
+        g._sessions.clear(); g._rate.clear(); g._inflight.clear(); g._codex_seats.clear(); g.gpu_queue.__init__()
+        self.codex_calls = []
+        self.codex_reply = lambda req: httpx.Response(200, json={"access_token": "chatgpt-access-kim", "account_id": "ws-co",
+                                                                 "fingerprint": "fp-kim", "plan": "business", "expires_at": "x"})
 
     def handle_upstream(self, req):
         self.upstream.append(req)
@@ -50,6 +53,9 @@ class World:
             if json.loads(req.content)["session_token"] != "ast_good" or self.introspect_status != 200:
                 return httpx.Response(401, json={"detail": "invalid or expired session token"})
             return httpx.Response(200, json=self.session)
+        if req.url.path == "/v1/codex/seat/access":
+            self.codex_calls.append(json.loads(req.content))
+            return self.codex_reply(req)
         if req.url.path == "/v1/llm/usage/reserve":
             self.reserves.append(json.loads(req.content))
             return self.reserve_reply(req)
@@ -648,3 +654,71 @@ def test_seat_mode_leaves_openai_on_the_company_key(monkeypatch):
     body = json.dumps({"model": "gpt-5", "input": "hi"}).encode()
     r = post(client(), path="/openai/v1/responses", body=body)
     assert r.status_code == 200 and w.upstream[0].headers["authorization"] == "Bearer sk-openai-company"
+
+
+# --- CODEX_AUTH=seat: each person's own ChatGPT login authenticates OpenAI requests --------------------
+
+CODEX_BODY = json.dumps({"model": "gpt-5-codex", "input": "PROMPT-MARKER-c0d3", "stream": True}).encode()
+CODEX_SSE = b'event: response.completed\ndata: {"type":"response.completed","response":{"usage":{"input_tokens":5,"output_tokens":9,"total_tokens":14}}}\n\n'
+
+
+def codex_world(monkeypatch, **kw):
+    w = World(monkeypatch, **kw)
+    monkeypatch.setenv("CODEX_AUTH", "seat")
+    monkeypatch.delenv("OPENAI_API_KEY")  # no company key needed for OpenAI in this mode
+    # ChatGPT's Codex backend streams without a content type.
+    w.upstream_response = lambda req: resp(200, CODEX_SSE, {"x-request-id": "r1"})
+    return w
+
+
+def test_codex_seat_sends_the_persons_chatgpt_login_to_the_codex_backend(monkeypatch):
+    w = codex_world(monkeypatch)
+    r = post(client(), path="/openai/v1/responses", body=CODEX_BODY)
+    assert r.status_code == 200 and r.content == CODEX_SSE and r.headers["content-type"].startswith("text/event-stream")
+    up = w.upstream[0]
+    assert str(up.url) == "https://chatgpt.com/backend-api/codex/responses" and up.content == CODEX_BODY
+    assert up.headers["authorization"] == "Bearer chatgpt-access-kim" and up.headers["chatgpt-account-id"] == "ws-co"
+    assert "ast_good" not in str(up.headers)
+    assert w.codex_calls == [{"user_id": "kim"}]
+    assert w.contents[0]["user_id"] == "kim"  # the prompt is on record as before
+    data = w.audits[-1]["data"]
+    assert data["seat_fingerprint"] == "fp-kim" and data["seat_workspace"] == "ws-co"
+    assert data["usage"] == {"input_tokens": 5, "output_tokens": 9, "total_tokens": 14}
+
+
+def test_codex_seat_is_cached_briefly_and_the_upstream_can_be_moved(monkeypatch):
+    w = codex_world(monkeypatch)
+    monkeypatch.setenv("CODEX_UPSTREAM", "https://codex.example/api/")
+    c = client()
+    post(c, path="/openai/v1/responses", body=CODEX_BODY); post(c, path="/openai/v1/responses", body=CODEX_BODY)
+    assert len(w.codex_calls) == 1 and str(w.upstream[1].url) == "https://codex.example/api/responses"
+
+
+@pytest.mark.parametrize("status,expect", [(409, 403), (403, 403), (502, 502)])
+def test_codex_seat_missing_or_broken_is_refused_before_anything_is_sent(monkeypatch, status, expect):
+    w = codex_world(monkeypatch)
+    w.codex_reply = lambda req: httpx.Response(status, json={"detail": "your Codex login was refused by OpenAI: run `tether codex-login` again"})
+    r = post(client(), path="/openai/v1/responses", body=CODEX_BODY)
+    assert r.status_code == expect and not w.upstream and not w.contents
+    if expect == 403:
+        assert "tether codex-login" in r.json()["error"]["message"]
+    assert w.audits[-1]["event_type"] == "llm.denied"
+
+
+def test_codex_seat_keeps_session_policy_and_guardrails(monkeypatch):
+    w = codex_world(monkeypatch, introspect_status=401)
+    assert post(client(), path="/openai/v1/responses", body=CODEX_BODY).status_code == 401 and not w.codex_calls
+    w = codex_world(monkeypatch)
+    body = json.dumps({"model": "o9-secret", "input": "x", "stream": True}).encode()
+    assert post(client(), path="/openai/v1/responses", body=body).status_code == 403 and not w.upstream
+    r = post(client(), path="/openai/v1/responses", body=CODEX_BODY, headers={"Authorization": "Bearer sk-personal-openai"})
+    assert r.status_code == 401 and not w.upstream  # still only a session token from the sandbox
+
+
+def test_codex_seat_lists_no_models_and_leaves_anthropic_alone(monkeypatch):
+    w = codex_world(monkeypatch)
+    r = client().get("/openai/v1/models", headers=TOKEN)
+    assert r.status_code == 200 and r.json() == {"object": "list", "data": []} and not w.upstream
+    w.upstream_response = lambda req: resp(200, SSE, {"content-type": "text/event-stream"})
+    assert post(client()).status_code == 200
+    assert w.upstream[0].headers["x-api-key"] == "sk-ant-company" and len(w.codex_calls) == 1

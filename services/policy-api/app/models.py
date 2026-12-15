@@ -189,3 +189,24 @@ class ClaudeSeatToken(Base):
     ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
     fingerprint: Mapped[str] = mapped_column(String(12))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class CodexSeat(Base):
+    # CODEX_AUTH=seat: each person's own ChatGPT login for Codex, registered with `tether codex-login`.
+    # ciphertext: JSON {access_token, refresh_token, id_token}, encrypted with the content keyring (key_id,
+    # rotated by rekey). Never enters a sandbox: the LLM gateway fetches the access token and puts it on the
+    # upstream request itself. The Policy API is the only party that refreshes it (OpenAI rotates the refresh
+    # token on every refresh), under a row lock. account_id: the ChatGPT workspace; plan: chatgpt_plan_type;
+    # fingerprint: first 12 hex of the sha256 of the ChatGPT user in that workspace, stable across refreshes.
+    # broken: why the last refresh was refused (the person has to log in again), else None.
+    __tablename__ = "codex_seats"
+    user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    key_id: Mapped[str] = mapped_column(String(32))
+    ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+    fingerprint: Mapped[str] = mapped_column(String(12))
+    account_id: Mapped[str] = mapped_column(String(64))
+    plan: Mapped[str] = mapped_column(String(32))
+    access_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    refreshed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    broken: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
